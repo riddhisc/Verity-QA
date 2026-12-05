@@ -1,0 +1,460 @@
+import { chromium, type Browser, type Page, type CDPSession } from 'playwright';
+import { VIEWPORTS, type Options, type PageResult, type ElementResult, type Speed, type Emit } from './types.ts';
+import { isRisky, isIgnoredPath } from './safety.ts';
+import { testElements, testExpectations } from './interact.ts';
+import { buildPerfReport, fmtSeconds, type PerfSample } from './perf.ts';
+import type { ResourceTiming } from './types.ts';
+
+export type { PageResult, ElementResult, Speed };
+
+// Long on purpose: a very slow page should be measured and reported, not cut off early.
+export const NAV_TIMEOUT = Number(process.env.SITETESTER_NAV_TIMEOUT_MS ?? 120_000);
+const IGNORE_HTTPS = process.env.SITETESTER_IGNORE_HTTPS_ERRORS === '1';
+
+const DELAY: Record<Speed, number> = { slow: 1400, normal: 700, fast: 150 };
+const FILE_EXT = /\.(zip|gz|tgz|tar|rar|7z|bz2|xz|pdf|docx?|xlsx?|pptx?|csv|odt|ods|epub|exe|msi|dmg|pkg|deb|rpm|apk|iso|bin|jar|mp3|wav|flac|ogg|mp4|mov|avi|mkv|webm|png|jpe?g|gif|svg|webp|avif|bmp|ico|woff2?|ttf|otf)$/i;
+
+/** Addresses differing only in query order or a trailing slash count as one page. */
+function sameKey(url: string): string {
+  const u = new URL(url);
+  u.searchParams.sort();
+  if (u.pathname.length > 1) u.pathname = u.pathname.replace(/\/+$/, '');
+  return u.href;
+}
+
+/** Normalises a URL so the same page is not tested twice. */
+export function normalise(href: string, base: string): URL | null {
+  try {
+    const u = new URL(href, base);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    // Keep hash routes (#/page), drop in-page anchors (#section).
+    if (!u.hash.startsWith('#/') && !u.hash.startsWith('#!')) u.hash = '';
+    return u;
+  } catch { return null; }
+}
+
+export class Crawler {
+  results: PageResult[] = [];
+  elements: ElementResult[] = [];
+  /** Write requests stopped by dry run. */
+  blocked: string[] = [];
+  /** Collects what happens while one button or form is being tried. */
+  watch?: { errors: string[]; failed: string[]; statuses: number[]; requests: number; dialogs: number };
+  paused = false;
+  speed: Speed;
+  private stopped = false;
+  /** Links seen but not tested, for the summary at the end. */
+  private notFollowed = { external: new Set<string>(), depth: new Set<string>(), limit: new Set<string>() };
+  private resources: ResourceTiming[] = [];
+  private sizing: Promise<void>[] = [];
+  private steps = 0;
+  private seen = new Set<string>();
+  private browser?: Browser;
+  page!: Page;
+  origin = '';
+  private current?: PageResult;
+
+  constructor(readonly opts: Options, private emit: Emit) { this.speed = opts.speed; }
+
+  get wasStopped() { return this.stopped; }
+  stop() { this.stopped = true; this.browser?.close().catch(() => {}); }
+  step() { if (this.paused) this.steps++; }
+  resume() { this.paused = false; this.steps = 0; }
+
+  log(message: string) { this.emit('log', message); }
+
+  /** Waits while paused. Each Step press releases exactly one action. */
+  async gate() {
+    while (this.paused && !this.stopped && this.steps === 0) await new Promise(r => setTimeout(r, 100));
+    if (this.stopped) throw new Error('stopped');
+    if (this.paused) this.steps--;
+  }
+  wait(factor = 1) { return this.page.waitForTimeout(DELAY[this.speed] * factor); }
+
+  add(url: string, depth: number, parent?: string, label?: string, skip?: string) {
+    const key = sameKey(url);
+    if (this.seen.has(key)) return;
+    const queued = this.results.filter(r => r.status !== 'skipped').length;
+    if (!skip && queued >= this.opts.maxPages) { this.notFollowed.limit.add(key); return; }
+    this.seen.add(key);
+    const r: PageResult = { id: this.results.length, url, depth, parent, label,
+      status: skip ? 'skipped' : 'pending', note: skip,
+      consoleErrors: [], exceptions: [], failedRequests: [] };
+    this.results.push(r);
+    this.emit('page', r);
+  }
+
+  addElement(e: Omit<ElementResult, 'id'>) {
+    const full = { ...e, id: this.elements.length };
+    this.elements.push(full);
+    this.emit('element', { ...full, shot: undefined });
+    this.log(`${full.verdict.toUpperCase()}: ${full.kind} '${full.label}'`);
+  }
+
+  async screenshot(): Promise<string | undefined> {
+    return this.page.screenshot({ type: 'jpeg', quality: 50, timeout: 5000 }).then(b => b.toString('base64')).catch(() => undefined);
+  }
+
+  /** Removes the pointer and highlight drawn on the page. */
+  async clearOverlay() {
+    await this.page.evaluate(() => document.querySelectorAll('[data-sitetester]').forEach(e => e.remove())).catch(() => {});
+  }
+
+  /** Moves the hand pointer to an area and shows a click ripple. */
+  async point(box: { x: number; y: number; width: number; height: number }) {
+    const x = box.x + box.width / 2, y = box.y + box.height / 2;
+    await this.page.evaluate(({ box, x, y, ms }) => {
+      const make = (css: string, text = '') => {
+        const el = document.createElement('div');
+        el.dataset.sitetester = '';
+        el.textContent = text;
+        el.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;' + css;
+        document.documentElement.appendChild(el);
+        return el;
+      };
+      make(`left:${box.x - 4}px;top:${box.y - 4}px;width:${box.width + 8}px;height:${box.height + 8}px;border:2px solid #1463ff;border-radius:6px;box-sizing:border-box;box-shadow:0 0 0 2px #fff,0 0 0 6px rgba(20,99,255,.22)`);
+      // A mouse cursor, built node by node so that strict sites cannot reject it.
+      const hand = make(`left:${innerWidth / 2}px;top:${innerHeight / 2}px;width:28px;height:28px;filter:drop-shadow(0 2px 3px rgba(0,0,0,.35));transition:left ${ms}ms cubic-bezier(.22,.8,.24,1),top ${ms}ms cubic-bezier(.22,.8,.24,1)`);
+      const ns = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(ns, 'svg');
+      svg.setAttribute('viewBox', '0 0 28 28');
+      svg.setAttribute('width', '28');
+      svg.setAttribute('height', '28');
+      const arrow = document.createElementNS(ns, 'path');
+      arrow.setAttribute('d', 'M3 2v21l5.6-5.2 3.7 8.4 4.3-1.9-3.7-8.2h7.7z');
+      arrow.setAttribute('fill', '#111c27');
+      arrow.setAttribute('stroke', '#fff');
+      arrow.setAttribute('stroke-width', '1.8');
+      arrow.setAttribute('stroke-linejoin', 'round');
+      svg.appendChild(arrow);
+      hand.appendChild(svg);
+      hand.getBoundingClientRect();
+      hand.style.left = `${x - 3}px`;
+      hand.style.top = `${y - 2}px`;
+    }, { box, x, y, ms: DELAY[this.speed] });
+    await this.wait(1.2);
+    await this.page.evaluate(({ x, y }) => {
+      const ring = document.createElement('div');
+      ring.dataset.sitetester = '';
+      ring.style.cssText = `position:fixed;pointer-events:none;z-index:2147483647;left:${x - 20}px;top:${y - 20}px;width:40px;height:40px;border-radius:50%;border:3px solid #1463ff;box-sizing:border-box`;
+      document.documentElement.appendChild(ring);
+      ring.animate([{ transform: 'scale(.2)', opacity: 1 }, { transform: 'scale(1.8)', opacity: 0 }], { duration: 400, fill: 'forwards' });
+    }, { x, y });
+    await this.wait(0.5);
+  }
+
+  /** Opens the browser with the live view, safety rules and error recording. */
+  async launch(): Promise<URL | null> {
+    const start = normalise(this.opts.url, this.opts.url);
+    if (!start) throw new Error('Enter a full http:// or https:// address');
+    this.browser = await chromium.launch();
+      if (this.stopped) return null;
+      const context = await this.browser.newContext({
+        ...VIEWPORTS[this.opts.viewport], storageState: this.opts.storageState,
+        acceptDownloads: false, serviceWorkers: 'block', ignoreHTTPSErrors: IGNORE_HTTPS,
+      });
+      // Must be the first init script. tsx wraps named functions in __name(), which does not exist inside the browser page.
+      await context.addInitScript('globalThis.__name = (fn) => fn;');
+      if (this.opts.mode === 'dry') {
+        await context.route('**/*', route => {
+          const q = route.request();
+          if (['GET', 'HEAD', 'OPTIONS'].includes(q.method())) return route.fallback();
+          this.blocked.push(`${q.method()} ${q.url()}`);
+          return route.abort('blockedbyclient');
+        });
+        // Let WebSocket messages arrive, but send none from the page.
+        await context.routeWebSocket(/.*/, ws => { ws.connectToServer(); ws.onMessage(() => { this.blocked.push(`WebSocket message to ${ws.url()}`); }); });
+        // Requests sent while a page is closing can slip past interception, so stop them inside the page too.
+        await context.exposeBinding('__sitetesterBlocked', (_source, what: string) => { this.blocked.push(what); });
+        await context.addInitScript(() => {
+          const w = window as any;
+          const held = (what: string) => { w.__sitetesterBlocked?.(what); };
+          navigator.sendBeacon = url => { held(`beacon ${url}`); return true; };
+          const originalFetch = window.fetch.bind(window);
+          window.fetch = (input, init) => {
+            const request = input instanceof Request ? input : undefined;
+            const method = (init?.method ?? request?.method ?? 'GET').toUpperCase();
+            if ((init?.keepalive ?? request?.keepalive) && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+              held(`${method} ${request?.url ?? input}`);
+              return Promise.reject(new TypeError('Blocked by SiteTester dry run'));
+            }
+            return originalFetch(input, init);
+          };
+          if ('fetchLater' in window) w.fetchLater = (url: unknown) => { held(`fetchLater ${url}`); return { activated: false }; };
+          addEventListener('click', e => (e.target as Element).closest?.('a[ping]')?.removeAttribute('ping'), true);
+          addEventListener('submit', e => { w.__heldSubmit = true; e.preventDefault(); }, true);
+          HTMLFormElement.prototype.submit = () => { w.__heldSubmit = true; };
+        });
+      }
+      await context.addInitScript(`try {
+        new PerformanceObserver(list => { const all = list.getEntries(); if (all.length) window.__siteTesterLcp = all[all.length - 1].startTime; })
+          .observe({ type: 'largest-contentful-paint', buffered: true });
+      } catch (e) {}`);
+      // Report client-side route changes made with the History API.
+      await context.addInitScript(() => {
+        const w = window as any;
+        w.__routes = [];
+        for (const name of ['pushState', 'replaceState'] as const) {
+          const original = history[name].bind(history);
+          history[name] = (state: any, title: string, url?: string | URL | null) => {
+            original(state, title, url);
+            w.__routes.push(location.href);
+          };
+        }
+      });
+      this.page = await context.newPage();
+      context.on('page', other => { if (other !== this.page) other.close().catch(() => {}); });
+      this.listen();
+      const cdp = await context.newCDPSession(this.page);
+      // Without this, later pages would look fast only because files were cached.
+      await cdp.send('Network.enable');
+      await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
+      await this.screencast(cdp);
+
+      this.origin = start.origin;
+      return start;
+  }
+
+  async close() { await this.browser?.close().catch(() => {}); }
+
+  async run() {
+    try {
+      const start = await this.launch();
+      if (!start) return;
+      this.add(start.href, 0);
+
+      // The queue grows while we walk it (breadth-first).
+      for (let i = 0; i < this.results.length && !this.stopped; i++) {
+        const r = this.results[i];
+        if (r.status !== 'pending') continue;
+        await this.test(r);
+      }
+      const { external, depth, limit } = this.notFollowed;
+      if (external.size + depth.size + limit.size) {
+        this.log(`Not followed: ${external.size} external, ${depth.size} beyond the depth limit, ${limit.size} beyond the page limit`);
+      }
+    } catch (e) {
+      if (!this.stopped) throw e;
+    } finally {
+      await this.browser.close().catch(() => {});
+    }
+  }
+
+  private listen() {
+    const push = (list: string[], text: string) => {
+      if (list.length < 20 && !list.includes(text)) list.push(text.slice(0, 300));
+    };
+    // Chromium's own "Failed to load resource" line repeats what the request events report.
+    this.page.on('requestfinished', q => {
+      if (!this.current || this.resources.length >= 2000 || !/^https?:/.test(q.url())) return;
+      const end = q.timing().responseEnd;
+      const entry: ResourceTiming = { url: q.url().slice(0, 1000), resourceType: q.resourceType(),
+        external: !q.url().startsWith(this.origin + '/'), durationMs: end >= 0 ? Math.round(end) : undefined };
+      this.resources.push(entry);
+      this.sizing.push(q.sizes().then(z => { entry.sizeBytes = z.responseBodySize + z.responseHeadersSize; }, () => {}));
+    });
+    this.page.on('console', m => {
+      if (m.type() !== 'error' || m.text().startsWith('Failed to load resource')) return;
+      const at = m.location();
+      if (this.current) push(this.current.consoleErrors, m.text() + (at.url ? ` (${at.url}:${at.lineNumber + 1})` : ''));
+      if (this.watch) push(this.watch.errors, m.text());
+    });
+    this.page.on('pageerror', e => {
+      if (this.current) push(this.current.exceptions, e.message);
+      if (this.watch) push(this.watch.errors, e.message);
+    });
+    this.page.on('request', () => { if (this.watch) this.watch.requests++; });
+    this.page.on('requestfailed', q => {
+      const why = q.failure()?.errorText ?? 'failed';
+      // Aborts are normal during navigation; blocked requests are dry run's own doing.
+      if (why === 'net::ERR_ABORTED' || why.includes('BLOCKED_BY_CLIENT')) return;
+      const text = `${q.method()} ${q.url()} (${why})`;
+      if (this.current) push(this.current.failedRequests, text);
+      if (this.watch) push(this.watch.failed, text);
+    });
+    this.page.on('response', s => {
+      if (s.status() < 400) return;
+      const text = `${s.request().method()} ${s.url()} (HTTP ${s.status()})`;
+      if (this.watch) { push(this.watch.failed, text); this.watch.statuses.push(s.status()); }
+      if (s.request().isNavigationRequest() && s.frame() === this.page.mainFrame()) return;
+      if (this.current) push(this.current.failedRequests, text);
+    });
+    this.page.on('dialog', d => {
+      if (this.watch) this.watch.dialogs++;
+      this.log(`Dismissed a ${d.type()} dialog`);
+      d.dismiss().catch(() => {});
+    });
+  }
+
+  private async screencast(cdp: CDPSession) {
+    cdp.on('Page.screencastFrame', f => {
+      this.emit('frame', f.data);
+      cdp.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => {});
+    });
+    await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 60, maxWidth: 1280, maxHeight: 1200 });
+  }
+
+  /** Opens the parent page and clicks the link with an animated pointer. */
+  private async clickThrough(r: PageResult, onClick: () => void): Promise<boolean> {
+    if (!r.parent) return false;
+    if (this.page.url() !== r.parent) {
+      await this.page.goto(r.parent, { waitUntil: 'load', timeout: NAV_TIMEOUT });
+    }
+    const handle = await this.page.evaluateHandle((target) => {
+      for (const a of Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href]'))) {
+        const u = new URL(a.href, location.href);
+        if (!u.hash.startsWith('#/') && !u.hash.startsWith('#!')) u.hash = '';
+        if (u.href === target && a.getClientRects().length) return a;
+      }
+      return null;
+    }, r.url);
+    const link = handle.asElement();
+    if (!link) return false;
+    await link.scrollIntoViewIfNeeded({ timeout: 3000 });
+    const box = await link.boundingBox();
+    if (!box) return false;
+    await this.gate();
+    this.log(`Clicking '${r.label || r.url}' on ${new URL(r.parent).pathname}`);
+    await this.point(box);
+    // Stay in the same tab so the live view keeps following.
+    await link.evaluate(a => (a as HTMLAnchorElement).removeAttribute('target'));
+    onClick();
+    const leaving = this.page.waitForRequest(q => q.isNavigationRequest() && q.frame() === this.page.mainFrame(), { timeout: 3000 })
+      .then(() => true, () => false);
+    await link.click({ timeout: 3000, noWaitAfter: true });
+    // A real page load has started: give it the full time. Otherwise it is a route change inside the app.
+    const full = r.url.includes('#') ? false : await Promise.race([leaving, this.page.waitForURL(r.url).then(() => false, () => false)]);
+    await this.page.waitForURL(r.url, { timeout: full ? NAV_TIMEOUT : 3000 }).catch(() => {});
+    await this.clearOverlay();
+    return true;
+  }
+
+  private async test(r: PageResult) {
+    // No pause point here: every Step must lead to a visible click or page visit.
+    if (this.stopped) throw new Error('stopped');
+    r.status = 'testing';
+    this.emit('page', r);
+
+    let started = Date.now();
+    let navigated = false;
+    const blockedBefore = this.blocked.length;
+    let fullLoad = false;
+    const record = () => { this.current = r; started = Date.now(); this.resources = []; this.sizing = []; };
+    const onResponse = (s: import('playwright').Response) => {
+      if (this.current === r && s.request().isNavigationRequest() && s.frame() === this.page.mainFrame()) {
+        r.httpStatus = s.status();
+        fullLoad = true;
+      }
+    };
+    this.page.on('response', onResponse);
+    try {
+      try { navigated = await this.clickThrough(r, record); }
+      catch (e) {
+        if (this.stopped) throw e;
+        this.log(`Could not click the link: ${(e as Error).message.split('\n')[0]}`);
+      }
+      // Fall back to opening the address directly if the click did not get there.
+      if (!navigated || normalise(this.page.url(), r.url)?.href !== r.url) {
+        if (navigated) r.note = 'Clicking the link did not open this address; it was opened directly';
+        await this.gate();
+        this.log(`Opening ${r.url}`);
+        record();
+        const response = await this.page.goto(r.url, { waitUntil: 'load', timeout: NAV_TIMEOUT });
+        if (response) r.httpStatus = response.status();
+      }
+      await this.page.waitForLoadState('load', { timeout: NAV_TIMEOUT });
+      r.loadMs = Date.now() - started;
+      await this.page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => {});
+      // Speed is only measured for real page loads, not route changes inside an app.
+      if (fullLoad) await this.measure(r, false);
+      await this.wait();
+
+      const here = new URL(this.page.url());
+      if (here.origin !== this.origin) {
+        r.note = `Redirected to another site: ${here.origin}`;
+      } else {
+        await this.discover(r);
+      }
+
+      const blocked = this.blocked.length > blockedBefore;
+      if (blocked) r.note = 'Dry run blocked a write request while loading, so this page is not fully verified';
+      const rating = r.perf?.rating;
+      if ((r.exceptions.length && !blocked) || (r.httpStatus ?? 200) >= 400 || rating === 'critical') r.status = 'failed';
+      else if (r.consoleErrors.length || r.failedRequests.length || r.note || rating === 'slow' || rating === 'very-slow') r.status = 'warning';
+      else r.status = 'passed';
+    } catch (e) {
+      if (this.stopped) throw e;
+      const message = (e as Error).message.split('\n')[0];
+      if (/Download is starting/i.test(message)) { r.status = 'skipped'; r.note = 'File download'; }
+      else if (/Timeout .*exceeded/i.test(message)) {
+        r.status = 'failed';
+        r.loadMs = Date.now() - started;
+        await this.measure(r, true);
+        r.note = `The page did not finish loading within ${fmtSeconds(NAV_TIMEOUT)}`;
+      } else { r.status = 'failed'; r.note = message; }
+    } finally {
+      this.current = undefined;
+      this.page.off('response', onResponse);
+    }
+    if (r.status === 'failed') r.shot = await this.screenshot();
+    this.emit('page', { ...r, shot: undefined });
+    this.log(`${r.status.toUpperCase()}: ${r.url}`);
+
+    // Only pages that loaded and stayed on this site have anything to interact with.
+    const loaded = r.loadMs !== undefined && (r.httpStatus ?? 200) < 400 && this.page.url().startsWith(this.origin);
+    if (loaded) {
+      try {
+        await testExpectations(this, r);
+        if (this.opts.testElements) await testElements(this, r);
+      } catch (e) {
+        if (this.stopped) throw e;
+        // One awkward page must not end the whole run.
+        this.addElement({ pageId: r.id, url: r.url, kind: 'page controls', label: 'could not be tested', selector: 'html',
+          verdict: 'broken', detail: (e as Error).message.split('\n')[0], steps: [`Open ${r.url}`] });
+      }
+    }
+  }
+
+  private async measure(r: PageResult, timedOut: boolean) {
+    let sample: PerfSample | undefined;
+    if (!timedOut) {
+      sample = await this.page.evaluate(`(() => {
+        const nav = performance.getEntriesByType('navigation')[0];
+        const fcp = performance.getEntriesByName('first-contentful-paint')[0];
+        return { ttfb: nav ? nav.responseStart : null, dcl: nav ? nav.domContentLoadedEventEnd : null,
+          fcp: fcp ? fcp.startTime : null, lcp: window.__siteTesterLcp ?? null };
+      })()`).catch(() => undefined) as PerfSample | undefined;
+    }
+    await Promise.race([Promise.all(this.sizing), new Promise(done => setTimeout(done, 2000))]);
+    r.perf = buildPerfReport({ loadMs: r.loadMs!, timedOut, sample, resources: this.resources, failedCount: r.failedRequests.length });
+  }
+
+  async discover(r: PageResult) {
+    const here = this.page.url();
+    const found = await this.page.evaluate(() => ({
+      links: Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href]')).map(a => ({
+        href: a.href,
+        label: (a.innerText || a.getAttribute('aria-label') || a.title || '').trim().slice(0, 60),
+        download: a.hasAttribute('download'),
+      })),
+      routes: [
+        ...((window as any).__routes ?? []),
+        ...Array.from(document.querySelectorAll('[data-href], [data-route], [data-to], [routerlink]'))
+          .map(e => e.getAttribute('data-href') || e.getAttribute('data-route') || e.getAttribute('data-to') || e.getAttribute('routerlink') || ''),
+        ...Array.from(document.querySelectorAll<HTMLAreaElement>('area[href]')).map(a => a.href),
+      ].filter(Boolean) as string[],
+    }));
+    const links = [...found.links, ...found.routes.map(href => ({ href, label: '', download: false }))];
+    for (const l of links) {
+      const u = normalise(l.href, here);
+      if (!u) continue;
+      if (u.origin !== this.origin) { this.notFollowed.external.add(u.href); continue; }
+      if (r.depth >= this.opts.maxDepth) { if (!this.seen.has(sameKey(u.href))) this.notFollowed.depth.add(sameKey(u.href)); continue; }
+      let skip: string | undefined;
+      if (l.download || FILE_EXT.test(u.pathname)) skip = 'File download';
+      else if (isRisky(l.label, u.pathname + u.search + u.hash)) skip = 'Looks destructive or account-changing';
+      else if (isIgnoredPath(u, this.opts.ignorePaths)) skip = 'Matches an ignore rule';
+      this.add(u.href, r.depth + 1, here, l.label, skip);
+    }
+  }
+}

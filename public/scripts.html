@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SiteTester: automation scripts</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <strong class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l14 7.5-6 1.6-2.7 5.9z"/></svg>SiteTester</strong>
+    <nav class="sections"><a href="/">Test a site</a><a href="/scripts" aria-current="page">Automation scripts</a><a href="/github">GitHub workflows</a></nav>
+    <div class="topbar-actions"><label class="inline">Sign-in from <select id="project"><option value="">No project</option></select></label></div>
+  </header>
+
+  <main>
+    <div class="columns">
+      <div class="builder">
+        <section class="card">
+          <label class="field">Website address <input id="url" type="url" placeholder="https://your-site.com"></label>
+          <label class="field">What should the script do?
+            <textarea id="description" rows="3" placeholder="Sign up with an email address and check that a welcome message appears."></textarea></label>
+          <label class="field">Local AI model <select id="model"></select></label>
+          <details id="setup">
+            <summary>Set up local AI</summary>
+            <p>Install the free app Ollama from ollama.com, then download a model, for example with <code>ollama pull qwen2.5-coder:7b</code>. Reload this page. Check the model’s license, and pick a smaller one if your computer is slow.</p>
+          </details>
+          <div class="buttons">
+            <button id="generate" type="button" class="primary">Write steps from description</button>
+            <button id="record" type="button">Record my actions</button>
+          </div>
+          <p class="hint">You can use both: record first, then let the model add checks. Recording opens a real browser where your actions really happen, so use a test account.</p>
+        </section>
+
+        <p id="message" class="notice" role="alert"></p>
+
+        <section class="card">
+          <h2>Steps</h2>
+          <p class="hint">Check each step. Edit anything that is wrong.</p>
+          <ol id="steps"></ol>
+          <div class="buttons"><button id="add" type="button">Add step</button><button id="clear" type="button">Clear all</button></div>
+        </section>
+      </div>
+
+      <div class="viewer">
+        <div class="card runner">
+          <fieldset class="segmented">
+            <legend>Mode</legend>
+            <label><input type="radio" name="mode" value="dry" checked><span>Safe</span></label>
+            <label><input type="radio" name="mode" value="full"><span>Full</span></label>
+          </fieldset>
+          <label class="inline" id="passwordBox" hidden>Password <input id="password" type="password" autocomplete="off"></label>
+          <button id="run" type="button" class="primary">Run script</button>
+          <button id="stop" type="button" class="danger" hidden>Stop</button>
+          <button id="download" type="button">Download script</button>
+        </div>
+        <p id="result" class="notice" role="status"></p>
+        <div class="stage">
+          <div class="chrome"><span id="status">Not running</span></div>
+          <div class="canvas"><img id="screen" alt="Live view of the script running"><p class="idle">The live view appears when you run the script.</p></div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <dialog id="confirm" aria-labelledby="confirmTitle">
+    <form method="dialog">
+      <h2 id="confirmTitle">Run in Full mode?</h2>
+      <p>The script will really send data, and can create or change things. Use a test copy with test accounts.</p>
+      <div class="buttons end"><button value="no" autofocus>Cancel</button><button value="yes" class="danger solid">Run script</button></div>
+    </form>
+  </dialog>
+
+  <script src="/scripts.js"></script>
+</body>
+</html>

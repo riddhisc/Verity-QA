@@ -1,0 +1,64 @@
+// A small site with deliberate faults, for checking SiteTester.
+import { createServer } from 'node:http';
+
+const nav = ['/', '/about', '/missing', '/server-error', '/crash', '/console-error', '/broken-image', '/bad-api', '/app', '/controls']
+  .map(p => `<a href="${p}">${p === '/' ? 'Home' : p.slice(1)}</a>`).join(' | ');
+const html = (title, body = '') =>
+  `<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,"><title>${title}</title><body style="font:18px sans-serif;margin:32px"><nav>${nav}</nav><h1>${title}</h1>${body}`;
+
+const controls = `
+<button id="works" onclick="out.textContent='Done'">Show message</button>
+<button id="throws" onclick="missingThing()">Throws error</button>
+<button id="dead">Does nothing</button>
+<button id="alert" onclick="alert('Hi')">Show alert</button>
+<button id="modal" onclick="box.showModal()">Open modal</button><dialog id="box">A modal</dialog>
+<button id="save" onclick="fetch('/api/save',{method:'POST'}).then(r=>out.textContent='Saved').catch(()=>{})">Save item</button>
+<button id="btnDelete" onclick="fetch('/api/delete',{method:'DELETE'})">Trash</button>
+<button class="skip-me" onclick="fetch('/api/ignored',{method:'POST'})">Ignored</button>
+<button disabled>Off</button>
+<button id="route" onclick="history.pushState({},'','/routed');out.textContent='moved'">Go by script</button>
+<button id="add" onclick="count.textContent=+count.textContent+1">Add</button> Cart: <span id="count">0</span>
+<p><label><input type="checkbox" id="agree"> Agree</label>
+<select id="size"><option>S</option><option>M</option></select></p>
+<p id="out"></p>
+<form id="signup" method="post" action="/api/signup" novalidate><input name="email" type="email" aria-label="Email"><button>Sign up</button></form>
+<form id="contact" method="post" action="/api/send-message"><input name="message" aria-label="Message"><button>Send</button></form>`;
+
+// Every write request received, so tests can prove what was or was not sent.
+const writes = [];
+
+const pages = {
+  '/controls': html('Controls', controls),
+  // Sends data while being left, which dry run must also stop.
+  '/leaving': '<!doctype html><link rel="icon" href="data:,"><button onclick="location.href=\'/about\'">Leave</button><script>addEventListener("pagehide",()=>{navigator.sendBeacon("/api/beacon");fetch("/api/last",{method:"POST",keepalive:true}).catch(()=>{})})</script>',
+  '/routed': html('Reached by a button'),
+  '/': html('Demo home', '<p><a href="https://example.com">External</a> | <a href="/file.pdf">Brochure</a> | <a href="/logout">Log out</a> | <a href="/about#team">Team</a></p>'),
+  '/about': html('About (works)'),
+  '/crash': html('Script crash', '<script>undefinedFunction()</script>'),
+  '/console-error': html('Console error', '<script>console.error("Something went wrong")</script>'),
+  '/broken-image': html('Broken image', '<img src="/no-such-image.png" alt="missing">'),
+  '/bad-api': html('Failing API call', '<script>fetch("/api/fail")</script>'),
+  '/app': html('Client-side app', '<a href="#/settings">Settings</a> <p id="view"></p><script>const show=()=>view.textContent=location.hash||"start";onhashchange=show;show()</script>'),
+};
+
+createServer((req, res) => {
+  // Slow pages for checking the speed analysis.
+  if (req.url === '/slow') return void setTimeout(() => { res.writeHead(200, { 'content-type': 'text/html' }); res.end(html('Slow page')); }, 3500);
+  if (req.url === '/to-slow') { res.writeHead(200, { 'content-type': 'text/html' }); return void res.end('<!doctype html><link rel="icon" href="data:,"><a href="/slow">Slow</a><div data-href="/about">Route</div>'); }
+  const path = new URL(req.url, 'http://localhost').pathname;
+  const reply = (code, body) => { res.writeHead(code, { 'content-type': 'text/html; charset=utf-8' }); res.end(body); };
+  if (path === '/__writes') return reply(200, JSON.stringify(writes));
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    writes.push(`${req.method} ${path}`);
+    let data = '';
+    req.on('data', d => data += d);
+    req.on('end', () => {
+      const email = new URLSearchParams(data).get('email');
+      reply(path === '/api/signup' && !email?.includes('@') ? 422 : 200, html('Received'));
+    });
+    return;
+  }
+  if (pages[path]) return reply(200, pages[path]);
+  if (path === '/server-error' || path === '/api/fail') return reply(500, html('500 server error'));
+  reply(404, html('404 not found'));
+}).listen(Number(process.env.DEMO_PORT ?? 4100), '127.0.0.1', () => console.log('Demo site ready'));

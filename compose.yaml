@@ -1,0 +1,26 @@
+services:
+  app:
+    build: .
+    init: true
+    shm_size: 1gb
+    restart: unless-stopped
+    environment:
+      HOST: 0.0.0.0
+      PUBLIC_HOST: ${DOMAIN:?Set DOMAIN in .env}
+      APP_PASSWORD: ${APP_PASSWORD:?Set APP_PASSWORD in .env}
+    volumes:
+      - app-data:/app/data
+
+  web:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    command: caddy reverse-proxy --from ${DOMAIN} --to app:3000
+    volumes:
+      - caddy-data:/data
+
+volumes:
+  app-data:
+  caddy-data:

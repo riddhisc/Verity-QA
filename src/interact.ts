@@ -1,0 +1,265 @@
+import type { ElementHandle } from 'playwright';
+import { NAV_TIMEOUT, type Crawler } from './crawler.ts';
+import type { PageResult, Verdict, Expectation } from './types.ts';
+import { isRisky } from './safety.ts';
+
+interface Found { kind: string; label: string; selector: string; skip?: string }
+interface Outcome { verdict: Verdict; detail: string; shot?: string }
+
+async function open(c: Crawler, url: string) {
+  // Leaving first makes sure hash routes are loaded afresh too.
+  await c.page.goto('about:blank');
+  await c.page.goto(url, { waitUntil: 'load', timeout: NAV_TIMEOUT });
+  await c.page.waitForLoadState('networkidle', { timeout: 2000 }).catch(() => {});
+}
+
+/** Lists the controls on the current page. */
+async function find(c: Crawler): Promise<Found[]> {
+  const raw = await c.page.evaluate((ignore) => {
+    const path = (el: Element) => {
+      if (el.id && document.querySelectorAll('#' + CSS.escape(el.id)).length === 1) return '#' + CSS.escape(el.id);
+      const parts: string[] = [];
+      for (let n: Element | null = el; n && n !== document.documentElement; n = n.parentElement) {
+        const same = Array.from(n.parentElement!.children).filter(s => s.tagName === n!.tagName);
+        parts.unshift(`${n.tagName.toLowerCase()}:nth-of-type(${same.indexOf(n) + 1})`);
+      }
+      return 'html > ' + parts.join(' > ');
+    };
+    const ignored = (el: Element) => ignore.some(s => { try { return !!el.closest(s); } catch { return false; } });
+    // A dropdown's own text is its list of options, so it is not a useful name.
+    const text = (el: any) => ((el.tagName === 'SELECT' ? '' : el.innerText) || el.getAttribute('aria-label') || el.labels?.[0]?.innerText ||
+      (['button', 'submit', 'reset'].includes(el.type) ? el.value : '') || el.title || el.name || el.id || el.tagName.toLowerCase()).trim().slice(0, 60);
+    const clues = (el: any) => [el.innerText, el.getAttribute('aria-label'), el.title, el.name, el.id,
+      ['button', 'submit'].includes(el.type) ? el.value : '', el.getAttribute('href'), el.getAttribute('formaction')];
+    const visible = (el: Element) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+    const out: any[] = [];
+    for (const form of Array.from(document.forms)) {
+      if (!visible(form)) continue;
+      const submits = Array.from(form.querySelectorAll('button:not([type]), button[type=submit], input[type=submit], input[type=image]'));
+      out.push({ kind: 'form', selector: path(form), label: (form.getAttribute('aria-label') || form.name || form.id || submits.map(text)[0] || 'form').slice(0, 60),
+        clues: [form.getAttribute('action'), form.id, form.getAttribute('name'), ...submits.flatMap(clues)], ignored: ignored(form) });
+    }
+    const query = 'button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=tab], [role=checkbox], [role=switch], [onclick], a[href="#"], a[href^="javascript:"], a:not([href])';
+    for (const el of Array.from(document.querySelectorAll<any>(query))) {
+      // Fields and submit buttons inside a form are tested together as that form.
+      const submit = el.matches('button:not([type]), button[type=submit], input, select, textarea');
+      if ((el.form && submit) || !visible(el)) continue;
+      const kind = el.getAttribute('role') === 'tab' ? 'tab' : el.tagName === 'SELECT' ? 'dropdown'
+        : ['checkbox', 'radio'].includes(el.type) ? el.type : el.type === 'file' ? 'file input'
+        : el.matches('textarea, input:not([type=button]):not([type=submit]):not([type=reset]):not([type=image])') ? 'input'
+        : el.tagName === 'A' ? 'link' : 'button';
+      out.push({ kind, selector: path(el), label: text(el), clues: clues(el), ignored: ignored(el), disabled: el.disabled || el.readOnly });
+    }
+    return out;
+  }, c.opts.ignoreSelectors);
+  return raw.map((e: any) => ({
+    kind: e.kind, label: e.label, selector: e.selector,
+    skip: e.ignored ? 'Matches an ignore rule'
+      : isRisky(...e.clues) ? 'Looks destructive or account-changing'
+      : e.disabled ? 'Disabled or read-only'
+      : e.kind === 'file input' ? 'File uploads are not tested' : undefined,
+  }));
+}
+
+/** Everything a user could see change, as one string. */
+const snapshot = (c: Crawler) => c.page.evaluate(() => location.href + document.documentElement.outerHTML +
+  Array.from(document.querySelectorAll<any>('input, select, textarea')).map(e => `${e.value}:${e.checked}`).join('|') +
+  `${scrollX},${scrollY}`);
+
+/** Runs one action and judges what the page did in response. */
+async function observe(c: Crawler, action: () => Promise<unknown>, rejectionExpected = false): Promise<Outcome> {
+  await c.clearOverlay();
+  const first = await snapshot(c);
+  await c.page.waitForTimeout(250);
+  const before = await snapshot(c);
+  const restless = first !== before; // the page changes by itself, so changes prove nothing
+  const url = c.page.url();
+  const blocked = c.blocked.length;
+  const watch = c.watch = { errors: [] as string[], failed: [] as string[], statuses: [] as number[], requests: 0, dialogs: 0 };
+  try {
+    await action();
+    await c.page.waitForTimeout(400);
+    await c.page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => {});
+  } finally { c.watch = undefined; }
+
+  // Forms inside frames count too.
+  const flags = await Promise.all(c.page.frames().map(f => f.evaluate(() => {
+    const w = window as any, h = w.__heldSubmit; w.__heldSubmit = false; return !!h;
+  }).catch(() => false)));
+  const held = flags.some(Boolean);
+  if (held) return { verdict: 'not-verified', detail: 'Dry run stopped a form submission' };
+
+  if (c.blocked.length > blocked) {
+    return { verdict: 'not-verified', detail: `Dry run blocked ${c.blocked.slice(blocked).join(', ')}` };
+  }
+  const rejected = rejectionExpected && watch.statuses.length > 0 && watch.statuses.every(s => s >= 400 && s < 500);
+  if (!rejected && (watch.errors.length || watch.failed.length)) {
+    return { verdict: 'broken', detail: [...watch.errors, ...watch.failed].join('; '), shot: await c.screenshot() };
+  }
+  if (rejected) return { verdict: 'working', detail: 'The server rejected the bad input' };
+  const effects: string[] = [];
+  if (c.page.url() !== url) effects.push(`address changed to ${c.page.url()}`);
+  else if (!restless && await snapshot(c).catch(() => '') !== before) effects.push('page content changed');
+  if (watch.requests) effects.push(`${watch.requests} network request(s)`);
+  if (watch.dialogs) effects.push('dialog shown');
+  return effects.length ? { verdict: 'working', detail: effects.join(', ') }
+    : { verdict: 'no-effect', detail: restless ? 'The page changes on its own; check by hand' : 'Nothing visibly happened; check by hand' };
+}
+
+async function pointAt(c: Crawler, handle: ElementHandle, what: string) {
+  await handle.scrollIntoViewIfNeeded({ timeout: 3000 });
+  const box = await handle.boundingBox();
+  await c.gate();
+  c.log(what);
+  if (box) await c.point(box);
+}
+
+type Case = 'empty' | 'invalid' | 'valid';
+
+/** Types dummy data into a form and returns a description of what was entered. */
+async function fill(form: ElementHandle, kind: Case): Promise<string[]> {
+  const entered: string[] = [];
+  for (const field of await form.$$('input, select, textarea')) {
+    const info = await field.evaluate((e: any) => ({ tag: e.tagName, type: e.type as string, name: e.name || e.id || e.type,
+      off: e.disabled || e.readOnly || !e.getClientRects().length }));
+    if (info.off || ['hidden', 'submit', 'button', 'reset', 'image', 'file', 'range', 'color'].includes(info.type)) continue;
+    if (info.type === 'checkbox' || info.type === 'radio') {
+      await field.setChecked(info.type === 'radio' ? true : kind !== 'empty', { timeout: 2000 }).catch(() => {});
+      continue;
+    }
+    if (info.tag === 'SELECT') {
+      const value = await field.evaluate((e: any, empty) => {
+        const options = Array.from(e.options as HTMLOptionsCollection).filter(o => !o.disabled);
+        return (empty ? options.find(o => !o.value) : options.reverse().find(o => o.value))?.value ?? null;
+      }, kind === 'empty');
+      if (value !== null) await field.selectOption(value, { timeout: 2000 });
+      continue;
+    }
+    const valid: Record<string, string> = { email: 'test@example.com', number: '1', tel: '0000000000', url: 'https://example.com',
+      date: '2026-01-15', time: '10:30', 'datetime-local': '2026-01-15T10:30', month: '2026-01', week: '2026-W03', password: 'Test-Passw0rd!' };
+    const invalid: Record<string, string> = { email: 'not-an-email', url: 'not a url', password: 'a', tel: 'abc', text: `<>"' test`, textarea: `<>"' test` };
+    const value = kind === 'empty' ? '' : (kind === 'invalid' ? invalid[info.type] : undefined) ?? valid[info.type] ?? 'Test input';
+    await field.fill(value, { timeout: 2000 }).catch(() => {});
+    entered.push(`${info.name} = ${JSON.stringify(value)}`);
+  }
+  return entered;
+}
+
+async function testForm(c: Crawler, r: PageResult, f: Found) {
+  for (const kind of ['empty', 'invalid', 'valid'] as Case[]) {
+    const label = `${f.label} (${kind} input)`;
+    const base = { pageId: r.id, url: r.url, kind: 'form', label, selector: f.selector };
+    const steps = [`Open ${r.url}`];
+    try {
+      await open(c, r.url);
+      const form = await c.page.$(f.selector);
+      if (!form) { c.addElement({ ...base, steps, verdict: 'skipped', detail: 'Not found after reloading the page' }); continue; }
+      await pointAt(c, form, `Filling form '${f.label}' with ${kind} input`);
+      await c.clearOverlay();
+      steps.push(...(await fill(form, kind)).map(v => `Enter ${v}`));
+      const accepted = await form.evaluate((e: any) => e.noValidate || e.checkValidity());
+      if (c.opts.mode === 'dry') {
+        c.addElement({ ...base, steps, verdict: 'not-verified',
+          detail: `Not submitted (dry run). Browser validation would ${accepted ? 'allow' : 'block'} this input` });
+        continue;
+      }
+      steps.push('Submit the form');
+      if (!accepted) {
+        c.addElement({ ...base, steps, verdict: kind === 'valid' ? 'not-verified' : 'working',
+          detail: kind === 'valid' ? 'The dummy data did not satisfy this form; test it by hand' : 'Browser validation blocked the bad input' });
+        continue;
+      }
+      const result = await observe(c, async () => {
+        const button = await form.$('button:not([type]), button[type=submit], input[type=submit], input[type=image]');
+        if (button) await button.click({ timeout: 3000 });
+        else await form.evaluate((e: any) => e.requestSubmit());
+      }, kind !== 'valid');
+      c.addElement({ ...base, steps, ...result });
+    } catch (e) {
+      if (c.wasStopped) throw e;
+      c.addElement({ ...base, steps, verdict: 'broken', detail: (e as Error).message.split('\n')[0], shot: await c.screenshot() });
+    }
+  }
+}
+
+export async function testElements(c: Crawler, r: PageResult) {
+  await open(c, r.url);
+  const found = await find(c);
+  if (found.length > c.opts.maxElements) c.log(`${found.length} controls found; testing the first ${c.opts.maxElements}`);
+  for (const [index, f] of found.entries()) {
+    if (c.wasStopped) throw new Error('stopped');
+    const base = { pageId: r.id, url: r.url, kind: f.kind, label: f.label, selector: f.selector };
+    const steps = [`Open ${r.url}`];
+    if (f.skip) { c.addElement({ ...base, steps, verdict: 'skipped', detail: f.skip }); continue; }
+    if (index >= c.opts.maxElements) { c.addElement({ ...base, steps, verdict: 'skipped', detail: 'Over the per-page limit' }); continue; }
+    if (f.kind === 'form') { await testForm(c, r, f); continue; }
+    try {
+      await open(c, r.url);
+      const target = await c.page.$(f.selector);
+      if (!target) { c.addElement({ ...base, steps, verdict: 'skipped', detail: 'Not found after reloading the page' }); continue; }
+      await pointAt(c, target, `Trying ${f.kind} '${f.label}' on ${new URL(r.url).pathname}`);
+      steps.push(`Use the ${f.kind} '${f.label}' (${f.selector})`);
+      const result = await observe(c, async () => {
+        if (f.kind === 'dropdown') {
+          const value = await target.evaluate((e: any) => (Array.from(e.options) as any[]).find((o, i) => i !== e.selectedIndex && !o.disabled)?.value ?? null);
+          if (value !== null) await target.selectOption(value, { timeout: 3000 });
+        } else if (f.kind === 'input') await target.fill(await target.evaluate((e: any) => e.type === 'number' ? '1' : e.type === 'date' ? '2026-01-15' : 'test'), { timeout: 3000 });
+        else await target.click({ timeout: 3000 });
+      });
+      c.addElement({ ...base, steps, ...result });
+      // A button may have revealed a new page.
+      if (c.page.url().startsWith(c.origin)) await c.discover(r);
+    } catch (e) {
+      if (c.wasStopped) throw e;
+      c.addElement({ ...base, steps, verdict: 'broken', detail: `Could not use it (covered or hidden?): ${(e as Error).message.split('\n')[0]}`, shot: await c.screenshot() });
+    }
+  }
+}
+
+const numberIn = async (c: Crawler, selector: string) =>
+  Number((await c.page.textContent(selector, { timeout: 3000 }))?.match(/-?\d+(\.\d+)?/)?.[0] ?? NaN);
+
+/** Checks the user's own "after clicking X, expect Y" rules. */
+export async function testExpectations(c: Crawler, r: PageResult) {
+  const here = new URL(r.url);
+  const rules = c.opts.expectations.filter((x: Expectation) => x.path === here.pathname + here.search + here.hash);
+  for (const rule of rules) {
+    const want = rule.expect;
+    const label = `click ${rule.click}, expect ${JSON.stringify(want)}`;
+    const base = { pageId: r.id, url: r.url, kind: 'expectation', label, selector: rule.click };
+    const steps = [`Open ${r.url}`, `Click ${rule.click}`, `Expect ${JSON.stringify(want)}`];
+    try {
+      await open(c, r.url);
+      const target = await c.page.waitForSelector(rule.click, { timeout: 3000 });
+      const clues = await target.evaluate((e: any) => [e.innerText, e.value, e.getAttribute('aria-label'), e.id, e.name, e.getAttribute('href'),
+        e.form?.getAttribute('action')]);
+      if (isRisky(...clues)) { c.addElement({ ...base, steps, verdict: 'skipped', detail: 'Looks destructive or account-changing' }); continue; }
+      const before = want.increases ? await numberIn(c, want.selector!) : 0;
+      await pointAt(c, target, `Checking expectation on ${here.pathname}`);
+      const result = await observe(c, () => target.click({ timeout: 3000 }));
+      let detail = '';
+      if (result.verdict !== 'not-verified') {
+        await c.page.waitForTimeout(500);
+        if (want.urlContains && !c.page.url().includes(want.urlContains)) detail = `Address is ${c.page.url()}`;
+        if (want.selector) {
+          const shown = await c.page.isVisible(want.selector);
+          if (want.visible !== undefined && shown !== want.visible) detail = `${want.selector} is ${shown ? 'visible' : 'not visible'}`;
+          if (want.textContains !== undefined) {
+            const text = await c.page.textContent(want.selector, { timeout: 3000 });
+            if (!text?.includes(want.textContains)) detail = `Text is ${JSON.stringify(text)}`;
+          }
+          if (want.increases) {
+            const after = await numberIn(c, want.selector);
+            if (!(after > before)) detail = `Number went from ${before} to ${after}`;
+          }
+        }
+      }
+      if (result.verdict === 'not-verified' || result.verdict === 'broken') c.addElement({ ...base, steps, ...result });
+      else if (detail) c.addElement({ ...base, steps, verdict: 'broken', detail, shot: await c.screenshot() });
+      else c.addElement({ ...base, steps, verdict: 'working', detail: 'Expectation met' });
+    } catch (e) {
+      if (c.wasStopped) throw e;
+      c.addElement({ ...base, steps, verdict: 'broken', detail: (e as Error).message.split('\n')[0], shot: await c.screenshot() });
+    }
+  }
+}

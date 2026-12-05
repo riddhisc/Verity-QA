@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SiteTester</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body data-view="start">
+  <header class="topbar">
+    <strong class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l14 7.5-6 1.6-2.7 5.9z"/></svg>SiteTester</strong>
+    <nav class="sections"><a href="/" aria-current="page">Test a site</a><a href="/scripts">Automation scripts</a><a href="/github">GitHub workflows</a></nav>
+    <div class="topbar-actions">
+      <label class="inline">Project <select id="project"><option value="">None</option></select></label>
+      <button id="openSettings" type="button">Settings</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="intro">
+      <h1>Find what’s broken before your visitors do</h1>
+      <p>Enter a website address and watch each page, button and form being checked.</p>
+    </div>
+
+    <form id="form" class="launch">
+      <div class="address">
+        <input id="url" type="url" required placeholder="https://your-site.com" aria-label="Website address">
+        <button id="start" class="primary">Start test</button>
+      </div>
+      <div class="choices">
+        <fieldset class="segmented">
+          <legend>Mode</legend>
+          <label><input type="radio" name="mode" value="dry" checked><span>Safe</span></label>
+          <label><input type="radio" name="mode" value="full"><span>Full</span></label>
+        </fieldset>
+        <fieldset class="segmented">
+          <legend>Screens</legend>
+          <label><input class="viewport" type="checkbox" value="desktop" checked><span>Desktop</span></label>
+          <label><input class="viewport" type="checkbox" value="tablet"><span>Tablet</span></label>
+          <label><input class="viewport" type="checkbox" value="mobile"><span>Mobile</span></label>
+        </fieldset>
+        <label class="inline"><input id="testElements" type="checkbox" checked> Test buttons and forms</label>
+        <button id="all" type="button" class="link">Test all saved projects</button>
+      </div>
+      <p id="modeHelp" class="hint"></p>
+    </form>
+
+    <p id="message" class="notice" role="alert"></p>
+
+    <div class="workspace">
+      <div class="runbar">
+        <div class="progress">
+          <p id="status" role="status">Starting…</p>
+          <progress id="progress" max="1" value="0" aria-label="Pages checked"></progress>
+        </div>
+        <div class="transport">
+          <button id="pause" type="button">Pause</button>
+          <button id="step" type="button">Next step</button>
+          <button id="stop" type="button" class="danger">Stop</button>
+          <label class="inline">Speed <select id="speed"><option value="slow">Slow</option><option value="normal" selected>Normal</option><option value="fast">Fast</option></select></label>
+        </div>
+      </div>
+
+      <ul id="reports"></ul>
+
+      <p id="slowNotice" class="notice"></p>
+
+      <div class="columns">
+        <section class="results" aria-label="Results">
+          <div id="filters" class="filters" role="group" aria-label="Filter results">
+            <button type="button" data-filter="all" aria-pressed="true">All <b></b></button>
+            <button type="button" data-filter="problem" aria-pressed="false">Problems <b></b></button>
+            <button type="button" data-filter="attention" aria-pressed="false">To review <b></b></button>
+            <button type="button" data-filter="ok" aria-pressed="false">Passed <b></b></button>
+            <button type="button" data-filter="speed" aria-pressed="false">Speed <b></b></button>
+          </div>
+          <ul id="speedList" hidden></ul>
+          <p id="empty" class="empty"></p>
+          <ul id="pages"></ul>
+        </section>
+
+        <div class="viewer">
+          <div class="stage">
+            <div class="chrome"><span id="address">No page open</span></div>
+            <div class="canvas"><img id="screen" alt="Live view of the page being tested"><p class="idle">The live view appears while a test is running.</p></div>
+          </div>
+          <details class="activity">
+            <summary>Activity <span id="latest"></span></summary>
+            <ol id="log"></ol>
+          </details>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <dialog id="settings" aria-labelledby="settingsTitle">
+    <div class="sheet-head">
+      <h2 id="settingsTitle">Settings</h2>
+      <button id="closeSettings" type="button">Close</button>
+    </div>
+    <div class="sheet-body">
+      <p id="settingsMessage" class="notice" role="alert"></p>
+
+      <h3>Project</h3>
+      <p class="hint">Save a site to keep its settings, history and sign-in.</p>
+      <label class="field">Name <input id="name" placeholder="My shop"></label>
+      <div class="buttons">
+        <button id="save" type="button" class="primary">Save project</button>
+        <button id="remove" type="button" class="danger">Delete project</button>
+      </div>
+
+      <h3>Sign-in</h3>
+      <p id="signinStatus" class="hint"></p>
+      <div class="buttons">
+        <button id="signin" type="button">Open sign-in window</button>
+        <button id="signinSave" type="button" class="primary">Save my sign-in</button>
+        <button id="signinCancel" type="button">Cancel</button>
+      </div>
+
+      <h3>Limits</h3>
+      <div class="trio">
+        <label class="field">Pages <input id="maxPages" type="number" value="50" min="1" max="500"></label>
+        <label class="field">Link depth <input id="maxDepth" type="number" value="3" min="0" max="10"></label>
+        <label class="field">Controls per page <input id="maxElements" type="number" value="30" min="1" max="200"></label>
+      </div>
+
+      <h3>Leave out</h3>
+      <label class="field">Page paths, one per line <textarea id="ignorePaths" rows="3" placeholder="/admin"></textarea></label>
+      <label class="field">Elements (CSS selectors), one per line <textarea id="ignoreSelectors" rows="3" placeholder=".chat-widget"></textarea></label>
+
+      <h3>Expected results</h3>
+      <label class="field">Rules in JSON format (see the README) <textarea id="expectations" rows="6" spellcheck="false" placeholder='[{"path": "/shop", "click": "#add", "expect": {"selector": "#count", "increases": true}}]'></textarea></label>
+    </div>
+  </dialog>
+
+  <dialog id="confirm" aria-labelledby="confirmTitle">
+    <form method="dialog">
+      <h2 id="confirmTitle"></h2>
+      <p id="confirmText"></p>
+      <div class="buttons end">
+        <button value="no" autofocus>Cancel</button>
+        <button id="confirmYes" value="yes" class="danger solid"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/app.js"></script>
+</body>
+</html>
