@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Settings · Verity-QA</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <strong class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l14 7.5-6 1.6-2.7 5.9z"/></svg>Verity-QA</strong>
+    <nav class="sections"><a href="/">Test a site</a><a href="/scripts">Automation scripts</a><a href="/github">GitHub workflows</a><a href="/settings" aria-current="page">Settings</a></nav>
+  </header>
+
+  <main class="settings">
+    <h1>Settings</h1>
+    <p class="hint">Manage your saved projects, past results and account. To test a site, go to <a href="/">Test a site</a>.</p>
+    <div class="tabs" role="tablist" aria-label="Settings sections">
+      <button type="button" role="tab" id="tab-projects" aria-controls="projects">Projects</button>
+      <button type="button" role="tab" id="tab-history" aria-controls="history">History</button>
+      <button type="button" role="tab" id="tab-account" aria-controls="account">Account</button>
+    </div>
+    <p id="message" class="notice" role="alert"></p>
+
+    <section id="projects" role="tabpanel" aria-labelledby="tab-projects">
+      <p class="hint">A project remembers a site's settings. Open it to test the site again and see what changed since the last run.</p>
+      <ul id="projectList" class="st-list"></ul>
+      <p id="noProjects" class="empty" hidden>No projects yet. On <a href="/">Test a site</a>, enter an address, type a project name and press Save project.</p>
+    </section>
+
+    <section id="history" role="tabpanel" aria-labelledby="tab-history" hidden>
+      <div class="st-bar">
+        <label class="inline">Show <select id="filter"><option value="">All projects and sites</option></select></label>
+        <span class="hint" id="historyCount"></span>
+      </div>
+      <div class="st-scroll">
+        <table class="st-table" id="historyTable" hidden>
+          <thead><tr><th>When</th><th>Project or site</th><th>Screen</th><th>Mode</th><th>Result</th><th>Since last time</th><th><span class="sr">Actions</span></th></tr></thead>
+          <tbody id="historyRows"></tbody>
+        </table>
+      </div>
+      <p id="noHistory" class="empty" hidden>No past results yet. Run a test and it will appear here.</p>
+    </section>
+
+    <section id="account" role="tabpanel" aria-labelledby="tab-account" hidden>
+      <div class="panel">
+        <h2>Your account</h2>
+        <p id="who"></p>
+        <p id="kind" class="hint"></p>
+        <ul id="limits" class="st-limits" hidden></ul>
+        <div class="buttons"><button id="signout" type="button" hidden>Sign out</button></div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="confirm" aria-labelledby="confirmTitle">
+    <form method="dialog">
+      <h2 id="confirmTitle"></h2>
+      <p id="confirmText"></p>
+      <div class="buttons end">
+        <button value="no" autofocus>Cancel</button>
+        <button id="confirmYes" value="yes" class="danger solid"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/settings.js"></script>
+  <script src="/auth.js"></script>
+</body>
+</html>

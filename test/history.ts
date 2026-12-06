@@ -1,0 +1,16 @@
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { strict as assert } from 'node:assert';
+process.env.SITETESTER_DATA = await mkdtemp(join(tmpdir(), 'vqa-'));
+const store = await import('../src/store.ts');
+const mk = (id: string, issues: unknown[]) => ({ key: 'shop', id, name: 'Shop', url: 'https://x.test', viewport: 'desktop', mode: 'dry', startedAt: '2026-01-01T00:00:00Z', completed: true, issues, totals: { pages: { ok: 2 } } });
+await store.saveRun('shop', '2026-01-01-a', mk('2026-01-01-a', [1, 2]));
+await store.saveRun('shop', '2026-01-02-b', mk('2026-01-02-b', []));
+let h = await store.history();
+assert.equal(h.length, 2); assert.equal(h[0].id, '2026-01-02-b'); assert.equal(h[1].problems, 2);
+await store.deleteRun('shop', '2026-01-02-b');
+await store.deleteRun('shop', '../../etc/passwd');
+h = await store.history();
+assert.equal(h.length, 1);
+console.log('History checks passed');

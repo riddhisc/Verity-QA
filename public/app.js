@@ -27,10 +27,8 @@ let filter = 'all';
 let stopped = false;
 
 function notify(text, success = false) {
-  const target = $('settings').open ? $('settingsMessage') : $('message');
-  $('message').textContent = $('settingsMessage').textContent = '';
-  target.textContent = text;
-  target.classList.toggle('success', success);
+  $('message').textContent = text;
+  $('message').classList.toggle('success', success);
 }
 
 async function post(path, data) {
@@ -41,7 +39,7 @@ async function post(path, data) {
     if (!res.ok) { notify(result.error); return null; }
     return result;
   } catch {
-    notify('SiteTester is not responding. Check that "npm start" is still running.');
+    notify('Verity-QA is not responding. Check your connection and try again.');
     return null;
   }
 }
@@ -100,24 +98,15 @@ $('pause').onclick = () => post('/api/control', { action: current.paused ? 'resu
 $('step').onclick = () => post('/api/control', { action: 'step' });
 $('speed').onchange = () => post('/api/control', { action: 'speed', speed: $('speed').value });
 
-$('openSettings').onclick = () => { notify(''); $('settings').showModal(); };
-$('closeSettings').onclick = () => $('settings').close();
 $('save').onclick = async () => {
-  if (!$('url').value) return notify('Close settings and enter the website address first.');
+  if (!$('url').value) return notify('Enter the website address first.');
+  if (!$('name').value.trim()) return notify('Give the project a name first.');
   const p = await post('/api/projects', values());
-  if (p) { await loadProjects(p.id); notify('Project saved', true); }
+  if (p) { await loadProjects(p.id); notify('Project saved. You can rename, delete or review it in Settings.', true); }
 };
-$('remove').onclick = async () => {
-  const id = $('project').value;
-  if (id && await ask('Delete this project?', 'Its settings and saved sign-in will be removed.', 'Delete project')
-    && await post('/api/projects/delete', { id })) { await loadProjects(''); $('project').onchange(); }
-};
-$('signin').onclick = () => post('/api/login/start', { project: $('project').value });
-$('signinSave').onclick = async () => { if (await post('/api/login/save', {})) { await loadProjects(); notify('Sign-in saved', true); } };
-$('signinCancel').onclick = () => post('/api/login/cancel', {});
 
 function buttons() {
-  const { running, paused, login } = current;
+  const { running, paused } = current;
   $('pause').textContent = paused ? 'Resume' : 'Pause';
   document.body.classList.toggle('running', running);
   $('start').disabled = running;
@@ -126,13 +115,7 @@ function buttons() {
   $('all').disabled = running;
   document.querySelector('.transport').hidden = !running;
   $('step').disabled = !paused;
-  const p = projects.find(x => x.id === $('project').value);
-  $('remove').disabled = !p || running;
-  $('signin').hidden = !!login;
-  $('signin').disabled = !p;
-  $('signinSave').hidden = $('signinCancel').hidden = !login;
-  $('signinStatus').textContent = login ? 'Sign in inside the browser window that opened, then save.'
-    : !p ? 'Save or choose a project first.' : p.signedIn ? 'Your saved sign-in will be used.' : 'Needed only for pages behind a login.';
+  $('save').disabled = running;
 }
 
 const RATING = { fast: ['Fast', 'ok'], ok: ['Acceptable', 'ok'], slow: ['Slow', 'attention'], 'very-slow': ['Very slow', 'attention'], critical: ['Unusable', 'problem'] };
@@ -336,9 +319,13 @@ on('log', line => {
 });
 on('state', s => {
   current = s;
-  if (s.running) document.body.dataset.view = 'run';
+  if (s.running) { document.body.dataset.view = 'run'; $('options').open = false; }
   buttons();
   refresh();
 });
 modeHelp();
-loadProjects();
+loadProjects().then(() => {
+  // Settings links here with ?project=...
+  const wanted = new URLSearchParams(location.search).get('project');
+  if (wanted && projects.some(p => p.id === wanted)) { $('project').value = wanted; $('project').onchange(); history.replaceState(null, '', '/'); }
+});

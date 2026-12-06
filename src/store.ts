@@ -2,7 +2,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdir, readFile, writeFile, readdir, rm, chmod } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Settings, Expectation } from './types.ts';
 
@@ -90,10 +90,57 @@ export async function saveSession(id: string, state: unknown) {
 
 const runDir = (key: string) => join(root(), 'runs', slug(key));
 
+/** A short summary of one saved run, so the History list does not have to open every large report. */
+export interface RunMeta {
+  key: string; id: string; name: string; url: string; viewport: string; mode: string; startedAt: string;
+  completed: boolean; error?: string; problems: number; pages: number;
+  comparison?: { new: number; stillBroken: number; fixed: number };
+}
+const metaFile = (key: string, id: string) => join(root(), 'meta', slug(key), `${id.replace(/[^\w-]/g, '')}.json`);
+const count = (v: unknown) => Array.isArray(v) ? v.length : Number(v) || 0;
+function metaOf(run: any): RunMeta {
+  const c = run.comparison;
+  return {
+    key: String(run.key), id: String(run.id), name: String(run.name ?? run.url), url: String(run.url), viewport: String(run.viewport),
+    mode: String(run.mode), startedAt: String(run.startedAt), completed: run.completed === true, error: run.error,
+    problems: count(run.issues), pages: Object.values<number>(run.totals?.pages ?? {}).reduce((a, b) => a + b, 0),
+    comparison: c ? { new: count(c.new), stillBroken: count(c.stillBroken), fixed: count(c.fixed) } : undefined,
+  };
+}
+
 export async function saveRun(key: string, id: string, run: unknown) {
   await mkdir(runDir(key), { recursive: true });
   await writeFile(join(runDir(key), `${id}.json`), JSON.stringify(run));
-  for (const old of (await runIds(key)).slice(KEEP_RUNS)) await rm(join(runDir(key), `${old}.json`), { force: true });
+  await mkdir(dirname(metaFile(key, id)), { recursive: true });
+  await writeFile(metaFile(key, id), JSON.stringify(metaOf(run)));
+  for (const old of (await runIds(key)).slice(KEEP_RUNS)) await deleteRun(key, old);
+}
+
+export async function deleteRun(key: string, id: string) {
+  await rm(join(runDir(key), `${id.replace(/[^\w-]/g, '')}.json`), { force: true });
+  await rm(metaFile(key, id), { force: true });
+}
+
+/** Everything saved for this person, newest first. */
+export async function history(limit = 200): Promise<RunMeta[]> {
+  const base = join(root(), 'runs');
+  if (!existsSync(base)) return [];
+  const all: { key: string; id: string }[] = [];
+  for (const key of await readdir(base)) for (const id of await runIds(key)) all.push({ key, id });
+  all.sort((a, b) => b.id.localeCompare(a.id));
+  const out: RunMeta[] = [];
+  for (const { key, id } of all.slice(0, limit)) {
+    let meta = await json<RunMeta | null>(metaFile(key, id), null);
+    if (!meta) {
+      const run = await loadRun<any>(key, id);
+      if (!run) continue;
+      meta = metaOf(run);
+      await mkdir(dirname(metaFile(key, id)), { recursive: true });
+      await writeFile(metaFile(key, id), JSON.stringify(meta));
+    }
+    out.push(meta);
+  }
+  return out;
 }
 
 /** Newest first. */

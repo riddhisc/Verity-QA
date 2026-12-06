@@ -318,6 +318,8 @@ const files: Record<string, [string, string]> = {
   '/github': ['github.html', 'text/html; charset=utf-8'],
   '/github.js': ['github.js', 'text/javascript; charset=utf-8'],
   '/auth.js': ['auth.js', 'text/javascript; charset=utf-8'],
+  '/settings': ['settings.html', 'text/html; charset=utf-8'],
+  '/settings.js': ['settings.js', 'text/javascript; charset=utf-8'],
 };
 
 createServer(async (req, res) => {
@@ -501,6 +503,7 @@ createServer(async (req, res) => {
         return json(200, await store.saveProject(input));
       }
       else if (path === '/api/projects/delete') { await store.deleteProject(String(input.id)); return json(200, {}); }
+      else if (path === '/api/runs/delete') { await store.deleteRun(String(input.key ?? ''), String(input.id ?? '')); return json(200, {}); }
       else if (path === '/api/login/start') await startLogin(st, String(input.project));
       else if (path === '/api/login/save') await finishLogin(st, true);
       else if (path === '/api/login/cancel') await finishLogin(st, false);
@@ -515,6 +518,8 @@ createServer(async (req, res) => {
     if (path === '/api/projects') {
       return json(200, (await store.projects()).map(p => ({ ...p, signedIn: existsSync(store.sessionFile(p.id)) })));
     }
+    if (path === '/api/history') return json(200, await store.history());
+    if (path === '/api/state') return json(200, state(st));
     if (path === '/api/report') {
       const run = await store.loadRun<Run>(searchParams.get('key') ?? '', searchParams.get('id') ?? '');
       if (!run) return json(404, { error: 'No such report' });
