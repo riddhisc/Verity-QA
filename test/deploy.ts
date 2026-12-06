@@ -15,24 +15,47 @@ assert.equal(await new Promise(done => open.on('exit', done)), 1, 'no password o
 
 const server = start({ PUBLIC_HOST: 'qa.example.org', APP_PASSWORD: password });
 await new Promise((done, fail) => { server.stdout.once('data', done); server.once('exit', fail); });
-const status = (path: string, headers: Record<string, string>, method = 'GET') =>
-  new Promise<number>((done, fail) => {
-    const req = request({ port, path, method, headers }, res => { res.resume(); done(res.statusCode!); });
+const call = (path: string, headers: Record<string, string>, method = 'GET', payload?: string) =>
+  new Promise<{ code: number; cookie: string; location: string }>((done, fail) => {
+    const req = request({ port, path, method, headers }, res => {
+      res.resume();
+      done({ code: res.statusCode!, cookie: String(res.headers['set-cookie']?.[0] ?? ''), location: String(res.headers.location ?? '') });
+    });
     req.on('error', fail);
-    req.end(method === 'POST' ? '{"action":"pause"}' : undefined);
+    req.end(payload);
   });
-const auth = (p: string) => `Basic ${Buffer.from(`me:${p}`).toString('base64')}`;
-const good = { host: 'qa.example.org', authorization: auth(password) };
-const post = { ...good, 'content-type': 'application/json' };
+const status = async (path: string, headers: Record<string, string>, method = 'GET') =>
+  (await call(path, headers, method, method === 'POST' ? '{"action":"pause"}' : undefined)).code;
+const json = { 'content-type': 'application/json' };
+const host = { host: 'qa.example.org' };
 try {
-  for (const path of ['/', '/app.js', '/api/projects', '/api/events']) {
-    assert.equal(await status(path, { host: 'qa.example.org' }), 401, `${path} needs the password`);
-  }
-  assert.equal(await status('/', { host: 'qa.example.org', authorization: auth('wrong-password') }), 401);
-  assert.equal(await status('/', good), 200);
-  assert.equal(await status('/', { ...good, host: 'other.example.org' }), 403);
-  assert.equal(await status('/api/control', { ...post, origin: 'https://qa.example.org' }, 'POST'), 200);
-  assert.equal(await status('/api/control', { ...post, origin: 'https://evil.example.org' }, 'POST'), 403);
+  // Not signed in: pages go to the login page, data is refused.
+  const page = await call('/', host);
+  assert.equal(page.code, 302); assert.equal(page.location, '/login');
+  for (const path of ['/api/projects', '/api/events', '/api/session']) assert.equal((await call(path, host)).code, 401, path);
+  assert.equal((await call('/login', host)).code, 200);
+  assert.equal((await call('/api/control', { ...host, ...json }, 'POST', '{}')).code, 401);
+  // Wrong password, then right password.
+  const wrong = await call('/api/login', { ...host, ...json }, 'POST', '{"password":"nope"}');
+  assert.equal(wrong.code, 401); assert.equal(wrong.cookie, '');
+  const evil = await call('/api/login', { ...host, ...json, origin: 'https://evil.example.org' }, 'POST', JSON.stringify({ password }));
+  assert.equal(evil.code, 403);
+  const ok = await call('/api/login', { ...host, ...json, origin: 'https://qa.example.org' }, 'POST', JSON.stringify({ password }));
+  assert.equal(ok.code, 200);
+  assert.match(ok.cookie, /HttpOnly/); assert.match(ok.cookie, /Secure/); assert.match(ok.cookie, /SameSite=Strict/);
+  const session = { ...host, cookie: ok.cookie.split(';')[0] };
+  assert.equal((await call('/', session)).code, 200);
+  assert.equal((await call('/api/session', session)).code, 200);
+  assert.equal((await call('/', { ...session, host: 'other.example.org' })).code, 403);
+  assert.equal((await call('/', { ...host, cookie: 'vqa_session=1.abc' })).code, 302);
+  assert.equal((await call('/', { ...host, cookie: `vqa_session=1.${'0'.repeat(64)}` })).code, 302);
+  assert.equal(await status('/api/control', { ...session, ...json, origin: 'https://qa.example.org' }, 'POST'), 200);
+  assert.equal(await status('/api/control', { ...session, ...json, origin: 'https://evil.example.org' }, 'POST'), 403);
+  const out = await call('/api/logout', { ...session, ...json, origin: 'https://qa.example.org' }, 'POST', '{}');
+  assert.match(out.cookie, /Max-Age=0/);
+  // Ten wrong passwords lock guessing for everyone.
+  for (let i = 0; i < 10; i++) await call('/api/login', { ...host, ...json }, 'POST', '{"password":"nope"}');
+  assert.equal((await call('/api/login', { ...host, ...json }, 'POST', JSON.stringify({ password }))).code, 429);
   console.log('Deploy checks passed');
 } finally {
   server.kill();

@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { chromium, type Browser, type BrowserContext } from 'playwright';
@@ -24,8 +24,23 @@ if ((PUBLIC_HOST || PASSWORD || HOST !== '127.0.0.1') && PASSWORD.length < 12) {
 }
 const digest = (v: string) => createHash('sha256').update(v).digest();
 /** Browser password prompt. Any user name is accepted; only the password is checked. */
+const SESSION_DAYS = 7;
+const sessionKey = createHash('sha256').update(`verity-qa-session:${PASSWORD}`).digest();
+const sign = (expires: string) => createHmac('sha256', sessionKey).update(expires).digest('hex');
+const makeSession = () => { const expires = String(Date.now() + SESSION_DAYS * 864e5); return `${expires}.${sign(expires)}`; };
+function validSession(value: string): boolean {
+  const [expires = '', mac = ''] = value.split('.');
+  const good = Buffer.from(sign(expires));
+  const given = Buffer.from(mac);
+  return Number(expires) > Date.now() && good.length === given.length && timingSafeEqual(good, given);
+}
+const cookie = (req: IncomingMessage, name: string) =>
+  (req.headers.cookie ?? '').split(';').map(c => c.trim().split('=')).find(([k]) => k === name)?.[1] ?? '';
+// Stops guessing: at most 10 wrong passwords in 10 minutes, for everyone.
+let failures: number[] = [];
 function allowed(req: IncomingMessage): boolean {
   if (!PASSWORD) return true;
+  if (validSession(cookie(req, 'vqa_session'))) return true;
   const [scheme, encoded = ''] = (req.headers.authorization ?? '').split(' ');
   const given = Buffer.from(encoded, 'base64').toString('utf8');
   const colon = given.indexOf(':');
@@ -141,6 +156,7 @@ const files: Record<string, [string, string]> = {
   '/scripts.js': ['scripts.js', 'text/javascript; charset=utf-8'],
   '/github': ['github.html', 'text/html; charset=utf-8'],
   '/github.js': ['github.js', 'text/javascript; charset=utf-8'],
+  '/auth.js': ['auth.js', 'text/javascript; charset=utf-8'],
 };
 
 createServer(async (req, res) => {
@@ -154,15 +170,40 @@ createServer(async (req, res) => {
     const host = req.headers.host ?? '';
     const isPublic = PUBLIC_HOST !== '' && host === PUBLIC_HOST;
     if (!isPublic && !hosts.includes(host)) return json(403, { error: 'Forbidden' });
-    if (!allowed(req)) {
-      res.writeHead(401, { 'www-authenticate': 'Basic realm="SiteTester", charset="UTF-8"', 'content-type': 'text/plain' });
-      return res.end('Password required');
-    }
     const { pathname: path, searchParams } = new URL(req.url ?? '/', 'http://localhost');
+    const origin = isPublic ? `https://${host}` : `http://${host}`;
+    const secure = isPublic ? '; Secure' : '';
+
+    if (PASSWORD && req.method === 'POST' && path === '/api/login') {
+      if (req.headers.origin && req.headers.origin !== origin) return json(403, { error: 'Forbidden' });
+      failures = failures.filter(t => Date.now() - t < 600_000);
+      if (failures.length >= 10) return json(429, { error: 'Too many wrong passwords. Try again in 10 minutes.' });
+      const input = await body(req);
+      if (typeof input.password !== 'string' || !timingSafeEqual(digest(input.password), digest(PASSWORD))) {
+        failures.push(Date.now());
+        return json(401, { error: 'Wrong password' });
+      }
+      res.setHeader('set-cookie', `vqa_session=${makeSession()}; Max-Age=${SESSION_DAYS * 86400}; Path=/; HttpOnly; SameSite=Strict${secure}`);
+      return json(200, {});
+    }
+    if (PASSWORD && (path === '/login' || path === '/login.js' || path === '/style.css')) {
+      const page = path === '/login' ? ['login.html', 'text/html; charset=utf-8'] : files[path] ?? ['login.js', 'text/javascript; charset=utf-8'];
+      res.writeHead(200, { 'content-type': page[1] });
+      return res.end(await readFile(new URL(`../public/${page[0]}`, import.meta.url)));
+    }
+    if (!allowed(req)) {
+      if (req.method === 'GET' && !path.startsWith('/api/')) { res.writeHead(302, { location: '/login' }); return res.end(); }
+      return json(401, { error: 'Sign in required' });
+    }
+    if (path === '/api/session') return json(200, { passwordProtected: PASSWORD !== '' });
 
     if (req.method === 'POST') {
-      if (req.headers.origin && req.headers.origin !== `${isPublic ? 'https' : 'http'}://${host}`) return json(403, { error: 'Forbidden' });
+      if (req.headers.origin && req.headers.origin !== origin) return json(403, { error: 'Forbidden' });
       if (!req.headers['content-type']?.startsWith('application/json')) return json(415, { error: 'Send JSON' });
+      if (path === '/api/logout') {
+        res.setHeader('set-cookie', `vqa_session=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict${secure}`);
+        return json(200, {});
+      }
       const input = await body(req);
       if (path.startsWith('/api/github/')) return json(200, githubAction(path.slice('/api/github/'.length), input));
       if (path.startsWith('/api/script/')) return json(200, await scriptAction(path.slice('/api/script/'.length), input));
