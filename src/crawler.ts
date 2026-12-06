@@ -64,6 +64,12 @@ export class Crawler {
 
   log(message: string) { this.emit('log', message); }
 
+  /** How many controls to test on a page. Important pages get up to three times as many. */
+  elementLimit(r: PageResult) {
+    if (!r.focus) return this.opts.maxElements;
+    return this.opts.publicOnly ? Math.min(30, this.opts.maxElements * 2) : Math.min(200, Math.max(this.opts.maxElements * 3, 60));
+  }
+
   /** Waits while paused. Each Step press releases exactly one action. */
   async gate() {
     while (this.paused && !this.stopped && this.steps === 0) await new Promise(r => setTimeout(r, 100));
@@ -72,14 +78,18 @@ export class Crawler {
   }
   wait(factor = 1) { return this.page.waitForTimeout(DELAY[this.speed] * factor); }
 
-  add(url: string, depth: number, parent?: string, label?: string, skip?: string) {
+  add(url: string, depth: number, parent?: string, label?: string, skip?: string, focus = false) {
     const key = sameKey(url);
-    if (this.seen.has(key)) return;
+    if (this.seen.has(key)) {
+      if (focus) { const same = this.results.find(r => sameKey(r.url) === key); if (same) same.focus = true; }
+      return;
+    }
     const queued = this.results.filter(r => r.status !== 'skipped').length;
-    if (!skip && queued >= this.opts.maxPages) { this.notFollowed.limit.add(key); return; }
+    // Important pages are always tested, even when the page limit is reached.
+    if (!skip && !focus && queued >= this.opts.maxPages) { this.notFollowed.limit.add(key); return; }
     this.seen.add(key);
     const r: PageResult = { id: this.results.length, url, depth, parent, label,
-      status: skip ? 'skipped' : 'pending', note: skip,
+      status: skip ? 'skipped' : 'pending', note: skip, focus: focus || undefined,
       consoleErrors: [], exceptions: [], failedRequests: [] };
     this.results.push(r);
     this.emit('page', r);
@@ -235,6 +245,12 @@ export class Crawler {
       const start = await this.launch();
       if (!start) return;
       this.add(start.href, 0);
+      // Important pages go to the front of the queue.
+      for (const entry of this.opts.focusPages ?? []) {
+        const u = normalise(entry, start.href);
+        if (!u || u.origin !== start.origin) { this.log(`Important page left out, it is not on this site: ${entry}`); continue; }
+        this.add(u.href, 0, undefined, 'Important page', undefined, true);
+      }
 
       // The queue grows while we walk it (breadth-first).
       for (let i = 0; i < this.results.length && !this.stopped; i++) {

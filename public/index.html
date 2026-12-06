@@ -12,7 +12,7 @@
     <strong class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l14 7.5-6 1.6-2.7 5.9z"/></svg>SiteTester</strong>
     <nav class="sections"><a href="/" aria-current="page">Test a site</a><a href="/scripts">Automation scripts</a><a href="/github">GitHub workflows</a></nav>
     <div class="topbar-actions">
-      <label class="inline">Project <select id="project"><option value="">None</option></select></label>
+      <label class="inline" title="A project saves a site's settings and lets you compare results between runs">Project <select id="project"><option value="">None (one-off test)</option></select></label>
       <button id="openSettings" type="button">Settings</button>
     </div>
   </header>
@@ -103,7 +103,7 @@
       <p id="settingsMessage" class="notice" role="alert"></p>
 
       <h3>Project</h3>
-      <p class="hint">Save a site to keep its settings, history and sign-in.</p>
+      <p class="hint">A project saves this site's settings. Run it again later and Verity-QA shows what was fixed and what broke since the last run. Without a project, nothing is saved.</p>
       <label class="field">Name <input id="name" placeholder="My shop"></label>
       <div class="buttons">
         <button id="save" type="button" class="primary">Save project</button>
@@ -117,6 +117,11 @@
         <button id="signinSave" type="button" class="primary">Save my sign-in</button>
         <button id="signinCancel" type="button">Cancel</button>
       </div>
+
+      <h3>About this site</h3>
+      <label class="field">Description <textarea id="description" rows="3" maxlength="1000" placeholder="Online shop. Visitors browse products, add to the cart and check out."></textarea></label>
+      <label class="field">Important pages, one per line <textarea id="focusPages" rows="3" placeholder="/checkout&#10;/pricing&#10;https://your-site.com/signup"></textarea></label>
+      <p class="hint">Important pages are tested first and with up to three times as many controls, even when the page limit is reached. The description is saved with the project and printed in the report.</p>
 
       <h3>Limits</h3>
       <div class="trio">

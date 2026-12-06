@@ -249,7 +249,8 @@ async function buildJobs(input: any, guest: boolean): Promise<Job[]> {
     for (const t of targets) {
       await assertPublicUrl(t.settings.url);
       t.settings = { ...t.settings, maxPages: Math.min(t.settings.maxPages, limits.GUEST.maxPages),
-        maxDepth: Math.min(t.settings.maxDepth, limits.GUEST.maxDepth), maxElements: Math.min(t.settings.maxElements, limits.GUEST.maxElements) };
+        maxDepth: Math.min(t.settings.maxDepth, limits.GUEST.maxDepth), maxElements: Math.min(t.settings.maxElements, limits.GUEST.maxElements),
+        focusPages: (t.settings.focusPages ?? []).slice(0, 5) };
     }
   }
   return targets.flatMap(t => viewports.map(viewport => ({

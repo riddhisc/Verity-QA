@@ -8,7 +8,7 @@ export interface ScriptRun { url: string; steps: Step[]; mode: Mode; speed: Spee
 export function scriptRunner(run: ScriptRun, emit: Emit) {
   const browser = new Crawler({
     url: run.url, mode: run.mode, speed: run.speed, storageState: run.storageState, viewport: 'desktop', testElements: false, publicOnly: run.publicOnly,
-    maxPages: 1, maxDepth: 0, maxElements: 1, ignorePaths: [], ignoreSelectors: [], expectations: [],
+    maxPages: 1, maxDepth: 0, maxElements: 1, ignorePaths: [], ignoreSelectors: [], expectations: [], description: '', focusPages: [],
   }, emit);
 
   const execute = async (): Promise<{ result: 'passed' | 'failed' | 'incomplete' | 'stopped'; message: string }> => {

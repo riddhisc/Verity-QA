@@ -16,6 +16,10 @@ export interface Expectation {
 export interface Settings {
   url: string; maxPages: number; maxDepth: number; maxElements: number;
   ignoreSelectors: string[]; ignorePaths: string[]; expectations: Expectation[];
+  /** Notes about the site, saved with the project and printed in the report. */
+  description?: string;
+  /** Pages that matter most: tested first, with more controls checked. */
+  focusPages?: string[];
 }
 export interface Options extends Settings {
   speed: Speed; mode: Mode; testElements: boolean; viewport: ViewportName; storageState?: string;
@@ -55,7 +59,7 @@ export interface PerfReport {
 
 export interface PageResult {
   id: number; url: string; depth: number; status: Status;
-  parent?: string; label?: string; httpStatus?: number; loadMs?: number; note?: string;
+  parent?: string; label?: string; httpStatus?: number; loadMs?: number; note?: string; focus?: boolean;
   consoleErrors: string[]; exceptions: string[]; failedRequests: string[]; shot?: string; perf?: PerfReport;
 }
 export interface ElementResult {

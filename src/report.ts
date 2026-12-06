@@ -3,7 +3,7 @@ import type { PageResult, ElementResult, ViewportName, Mode } from './types.ts';
 export interface Issue { key: string; page: string; element: string; error: string; steps: string[]; shot?: string }
 export interface Run {
   key: string; id: string; name: string; url: string; viewport: ViewportName; mode: Mode;
-  startedAt: string; completed: boolean; error?: string;
+  startedAt: string; completed: boolean; error?: string; description?: string;
   totals: { pages: Record<string, number>; elements: Record<string, number> };
   issues: Issue[];
   /** Keys of everything that was checked successfully, used to tell "fixed" from "not retested". */
@@ -62,6 +62,8 @@ export function toHtml(run: Run): string {
 <style>body{font:15px system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px;overflow-wrap:anywhere}article{border:1px solid #ccc;border-radius:8px;padding:0 16px;margin:12px 0}img{max-width:100%;max-height:480px;border:1px solid #ddd}</style>
 <h1>${esc(run.name)}</h1>
 <p>${esc(run.url)}<br>${esc(run.startedAt)}, ${esc(run.viewport)}, ${run.mode === 'dry' ? 'dry run' : 'full mode'}${run.completed ? '' : ', <b>incomplete run</b>'}</p>
+${run.description ? `<p><b>About this site:</b> ${esc(run.description)}</p>` : ''}
+${run.pages.some(p => p.focus) ? `<p><b>Important pages checked first:</b> ${run.pages.filter(p => p.focus).map(p => esc(path(p.url))).join(', ')}</p>` : ''}
 ${run.error ? `<p><b>Run error:</b> ${esc(run.error)}</p>` : ''}
 <p><b>Pages:</b> ${esc(totals(run.totals.pages))}<br><b>Controls:</b> ${esc(totals(run.totals.elements))}<br><b>Write requests blocked:</b> ${run.blocked.length}</p>
 ${c ? `<h2>Compared with ${esc(c.previous)}</h2><h3>New</h3>${list(c.new)}<h3>Still broken</h3>${list(c.stillBroken)}<h3>Fixed</h3>${list(c.fixed)}<h3>Not retested</h3>${list(c.notRetested)}` : '<p>No earlier complete run to compare with.</p>'}

@@ -45,6 +45,8 @@ export function settings(input: any): Settings {
     ignoreSelectors: lines(input.ignoreSelectors),
     ignorePaths: lines(input.ignorePaths),
     expectations: expectations(input.expectations),
+    description: String(input.description ?? '').trim().slice(0, 1000),
+    focusPages: lines(input.focusPages).map(s => s.slice(0, 300)).slice(0, 20),
   };
 }
 

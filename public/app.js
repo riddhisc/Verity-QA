@@ -20,7 +20,7 @@ const badge2 = ([text, tone]) => el('span', text, 'badge ' + tone);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const pathOf = address => { const u = new URL(address); return u.pathname + u.search + u.hash; };
 
-const fields = ['url', 'name', 'maxPages', 'maxDepth', 'maxElements', 'ignoreSelectors', 'ignorePaths', 'expectations'];
+const fields = ['url', 'name', 'maxPages', 'maxDepth', 'maxElements', 'ignoreSelectors', 'ignorePaths', 'expectations', 'description', 'focusPages'];
 let projects = [];
 let current = { running: false, paused: false, login: null };
 let filter = 'all';
@@ -61,7 +61,7 @@ const mode = () => document.querySelector('input[name=mode]:checked').value;
 
 async function loadProjects(selected = $('project').value) {
   projects = await (await fetch('/api/projects')).json();
-  $('project').replaceChildren(new Option('None', ''), ...projects.map(p => new Option(p.name, p.id)));
+  $('project').replaceChildren(new Option('None (one-off test)', ''), ...projects.map(p => new Option(p.name, p.id)));
   $('project').value = projects.some(p => p.id === selected) ? selected : '';
   buttons();
 }
@@ -69,8 +69,8 @@ async function loadProjects(selected = $('project').value) {
 $('project').onchange = () => {
   const p = projects.find(x => x.id === $('project').value);
   for (const f of fields) {
-    if (!p) { if (f === 'name' || f === 'expectations' || f.startsWith('ignore')) $(f).value = ''; continue; }
-    $(f).value = f === 'expectations' ? (p[f].length ? JSON.stringify(p[f], null, 2) : '') : Array.isArray(p[f]) ? p[f].join('\n') : p[f];
+    if (!p) { if (['name', 'expectations', 'description', 'focusPages'].includes(f) || f.startsWith('ignore')) $(f).value = ''; continue; }
+    $(f).value = f === 'expectations' ? (p[f].length ? JSON.stringify(p[f], null, 2) : '') : Array.isArray(p[f]) ? p[f].join('\n') : p[f] ?? '';
   }
   buttons();
 };
@@ -255,7 +255,7 @@ function render(r) {
   const path = pathOf(r.url);
   p.head.replaceChildren(el('span', path === '/' ? '/ (home page)' : path, 'path'), badge(r.status));
   const seconds = r.loadMs === undefined ? '' : r.loadMs < 1000 ? `Loaded in ${r.loadMs} ms` : `Loaded in ${(r.loadMs / 1000).toFixed(1)} s`;
-  const facts = [seconds, r.httpStatus >= 400 ? `error code ${r.httpStatus}` : ''].filter(Boolean).join(', ');
+  const facts = [r.focus ? 'important page' : '', seconds, r.httpStatus >= 400 ? `error code ${r.httpStatus}` : ''].filter(Boolean).join(', ');
   if (facts) p.head.append(el('span', facts, 'meta'));
   const problems = [
     ...(r.note ? [r.note] : []),

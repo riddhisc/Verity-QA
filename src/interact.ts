@@ -185,13 +185,14 @@ async function testForm(c: Crawler, r: PageResult, f: Found) {
 export async function testElements(c: Crawler, r: PageResult) {
   await open(c, r.url);
   const found = await find(c);
-  if (found.length > c.opts.maxElements) c.log(`${found.length} controls found; testing the first ${c.opts.maxElements}`);
+  const limit = c.elementLimit(r);
+  if (found.length > limit) c.log(`${found.length} controls found; testing the first ${limit}`);
   for (const [index, f] of found.entries()) {
     if (c.wasStopped) throw new Error('stopped');
     const base = { pageId: r.id, url: r.url, kind: f.kind, label: f.label, selector: f.selector };
     const steps = [`Open ${r.url}`];
     if (f.skip) { c.addElement({ ...base, steps, verdict: 'skipped', detail: f.skip }); continue; }
-    if (index >= c.opts.maxElements) { c.addElement({ ...base, steps, verdict: 'skipped', detail: 'Over the per-page limit' }); continue; }
+    if (index >= limit) { c.addElement({ ...base, steps, verdict: 'skipped', detail: 'Over the per-page limit' }); continue; }
     if (f.kind === 'form') { await testForm(c, r, f); continue; }
     try {
       await open(c, r.url);

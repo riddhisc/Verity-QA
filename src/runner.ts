@@ -20,6 +20,7 @@ export function prepare(job: Job, emit: Emit) {
     const pages = crawler.results, elements = crawler.elements;
     const run: Run = {
       key, id: `${startedAt.replace(/[:.]/g, '-')}-${options.viewport}`, name: job.name, url: options.url,
+      description: options.description || undefined,
       viewport: options.viewport, mode: options.mode, startedAt, error,
       completed: !error && !crawler.wasStopped,
       ...summarise(pages, elements), pages, elements, blocked: crawler.blocked,
