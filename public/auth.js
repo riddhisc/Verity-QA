@@ -10,13 +10,34 @@ fetch('/api/session').then(r => r.json()).then(s => {
   }
   if (s.role === 'guest') {
     const l = s.limits;
-    document.querySelectorAll('a[href="/scripts"], a[href="/github"]').forEach(a => a.remove());
+    // Scripts and workflows run with the owner's tools, so guests see them but cannot open them.
+    document.querySelectorAll('a[href="/scripts"], a[href="/github"]').forEach(a => {
+      const tab = document.createElement('span');
+      tab.className = 'locked';
+      tab.title = 'Only the owner of this Verity-QA site can use this';
+      tab.textContent = a.textContent + ' ';
+      const tag = document.createElement('small');
+      tag.textContent = 'Owner only';
+      tab.append(tag);
+      a.replaceWith(tab);
+    });
     document.querySelectorAll('input[name=mode][value=full]').forEach(i => { i.disabled = true; i.closest('label')?.setAttribute('title', 'Not available for guest accounts'); });
-    const note = document.createElement('p');
-    note.className = 'hint';
-    note.style.cssText = 'text-align:center;padding:8px 16px;background:#fdf1d8;border-bottom:1px solid var(--line)';
-    note.textContent = `Guest account: safe mode only, up to ${l.maxPages} pages per test, ${l.dailyRuns} tests a day. Only test websites you own or have permission to test.`;
-    document.body.prepend(note);
+    let hidden = false;
+    try { hidden = localStorage.getItem('vqa-guest-note') === 'closed'; } catch {}
+    if (!hidden) {
+      const note = document.createElement('div');
+      note.className = 'guest-note';
+      const text = document.createElement('span');
+      text.textContent = `Guest account: safe mode only, up to ${l.maxPages} pages per test, ${l.dailyRuns} tests a day. Only test websites you own or have permission to test.`;
+      const close = document.createElement('button');
+      close.type = 'button';
+      close.className = 'link';
+      close.textContent = 'Dismiss';
+      close.setAttribute('aria-label', 'Dismiss guest account notice');
+      close.onclick = () => { note.remove(); try { localStorage.setItem('vqa-guest-note', 'closed'); } catch {} };
+      note.append(text, close);
+      document.body.prepend(note);
+    }
   }
   const out = document.createElement('button');
   out.textContent = 'Sign out';
