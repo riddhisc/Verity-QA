@@ -19,6 +19,8 @@ export interface Settings {
 }
 export interface Options extends Settings {
   speed: Speed; mode: Mode; testElements: boolean; viewport: ViewportName; storageState?: string;
+  /** Guest accounts: refuse any request to a private or internal address. */
+  publicOnly?: boolean;
 }
 export type SpeedRating = 'fast' | 'ok' | 'slow' | 'very-slow' | 'critical';
 

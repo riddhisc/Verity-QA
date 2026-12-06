@@ -13,18 +13,36 @@ The machine may be too small for Chromium; if tests crash, that is the likely ca
 
 Never share the address without the password set. Sign-in window and recording do not work on a server.
 
-## Sign in with GitHub (each person uses their own account)
-Instead of sharing one password, let people sign in with GitHub. Only the GitHub user names you list can get in.
+## Sign-in: every person has their own account
+People sign in with Google or GitHub. Each person sees only their own tests, projects and reports.
+There are two kinds of account:
+- **Owner**: every feature (full mode, recording, GitHub workflows, saved site sign-ins). You, and people you trust.
+- **Guest**: anyone else, if you turn on open sign-up. Safe mode only, public websites only, up to 15 pages per test,
+  2 screen sizes, 10 tests a day, 5 minutes per test, two tests at once on the whole server.
+  No recording, AI, GitHub workflows or saved site sign-ins.
 
-1. On GitHub: Settings > Developer settings > OAuth Apps > New OAuth App.
-   - Homepage URL: `https://YOUR-NAME.onrender.com`
-   - Authorization callback URL: `https://YOUR-NAME.onrender.com/auth/github/callback`
-   Register it, then **Generate a new client secret**.
-2. On Render > Environment, add:
-   - `GITHUB_CLIENT_ID` = the Client ID
-   - `GITHUB_CLIENT_SECRET` = the client secret
-   - `ALLOWED_GITHUB_USERS` = comma-separated GitHub user names, for example `riddhisc,friend-name`
-3. Save. Render redeploys. The sign-in page then shows **Continue with GitHub**.
-To add or remove a person, edit `ALLOWED_GITHUB_USERS`. `APP_PASSWORD` is optional; leave it out to allow GitHub only.
+### Google (https://console.cloud.google.com)
+1. Create a project > APIs and services > OAuth consent screen. User type **External**. Fill in the app name and your email.
+   Under Audience, press **Publish app** so that anyone (not only 100 test users) can sign in. Basic email sign-in needs no review.
+2. Credentials > Create credentials > OAuth client ID > Web application.
+   Authorized redirect URI: `https://YOUR-NAME.onrender.com/auth/google/callback`
+3. Copy the Client ID and Client secret.
 
-Everyone allowed sees the same projects and results, and only one test runs at a time.
+### GitHub
+Settings > Developer settings > OAuth Apps > New OAuth App.
+Callback URL: `https://YOUR-NAME.onrender.com/auth/github/callback`. Generate a client secret.
+
+### Render environment variables
+| Name | Meaning |
+|---|---|
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in (optional) |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub sign-in (optional) |
+| `OWNER_EMAILS` | Google emails that are owners, comma separated |
+| `ALLOWED_GITHUB_USERS` | GitHub user names that are owners, comma separated |
+| `OPEN_SIGNUP` | `1` lets anyone else sign in as a guest. Leave out to allow owners only |
+| `APP_PASSWORD` | Optional owner password (12+ characters) |
+| `SITETESTER_GUEST_DAILY_RUNS`, `SITETESTER_GUEST_MAX_PAGES`, `SITETESTER_MAX_CONCURRENT` | Optional limits |
+
+Set at least one sign-in method. Guest accounts are blocked from private and internal addresses (localhost, 10.x, 192.168.x, 169.254.x, internal names).
+This is a safeguard, not a guarantee: only open the app to the public if you accept the risk of strangers using your server.
+Test counts and live state are kept in memory and reset when the server restarts.

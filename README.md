@@ -22,7 +22,8 @@ In every mode, controls and links mentioning delete, remove, pay, buy, send, log
 This relies on their wording, so an unlabelled icon button can be missed.
 
 ## Hosting on a server
-See [DEPLOY.md](DEPLOY.md). Never expose the app without a password and HTTPS.
+See [DEPLOY.md](DEPLOY.md) (own server) and [DEPLOY-RENDER.md](DEPLOY-RENDER.md) (Render, with Google and GitHub accounts).
+Never expose the app without sign-in and HTTPS.
 
 ## Results
 Pages: passed, warning, failed, skipped.

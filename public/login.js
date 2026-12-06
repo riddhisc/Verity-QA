@@ -1,11 +1,14 @@
 fetch('/auth/options').then(r => r.json()).then(o => {
+  const social = o.github || o.google;
   document.getElementById('github').hidden = !o.github;
+  document.getElementById('google').hidden = !o.google;
   document.getElementById('form').hidden = !o.password;
-  document.getElementById('or').hidden = !(o.github && o.password);
-  document.getElementById('intro').textContent = o.github
-    ? 'Sign in with your GitHub account. Only people the owner has added can get in.'
-    : 'Enter the access password the owner gave you.';
-  if (o.password && !o.github) document.getElementById('password').focus();
+  document.getElementById('or').hidden = !(social && o.password);
+  document.getElementById('terms').hidden = !o.open;
+  document.getElementById('intro').textContent = !social ? 'Enter the access password the owner gave you.'
+    : o.open ? 'Sign in with your Google or GitHub account. Each person sees only their own tests.'
+    : 'Sign in with your account. Only people the owner has added can get in.';
+  if (o.password && !social) document.getElementById('password').focus();
 });
 const form = document.getElementById('form');
 const message = document.getElementById('message');

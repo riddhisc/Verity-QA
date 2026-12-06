@@ -1,4 +1,5 @@
 // Everything saved on disk lives in ./data (or SITETESTER_DATA). It is never committed to Git.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdir, readFile, writeFile, readdir, rm, chmod } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -6,6 +7,10 @@ import { fileURLToPath } from 'node:url';
 import type { Settings, Expectation } from './types.ts';
 
 export const DATA = resolve(process.env.SITETESTER_DATA ?? fileURLToPath(new URL('../data', import.meta.url)));
+/** Each signed-in person works inside their own folder. Code run inside scope.run(folder, ...) reads and writes only there. */
+export const scope = new AsyncLocalStorage<string>();
+const root = () => scope.getStore() ?? DATA;
+const KEEP_RUNS = Math.max(5, Number(process.env.SITETESTER_KEEP_RUNS ?? 50));
 export interface Project extends Settings { id: string; name: string }
 
 export const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
@@ -48,11 +53,11 @@ async function json<T>(file: string, fallback: T): Promise<T> {
   return JSON.parse(await readFile(file, 'utf8'));
 }
 
-export const projects = () => json<Project[]>(join(DATA, 'projects.json'), []);
+export const projects = () => json<Project[]>(join(root(), 'projects.json'), []);
 
 async function write(list: Project[]) {
-  await mkdir(DATA, { recursive: true });
-  await writeFile(join(DATA, 'projects.json'), JSON.stringify(list, null, 2));
+  await mkdir(root(), { recursive: true });
+  await writeFile(join(root(), 'projects.json'), JSON.stringify(list, null, 2));
 }
 
 export async function saveProject(input: any): Promise<Project> {
@@ -73,19 +78,20 @@ export async function deleteProject(id: string) {
   await rm(sessionFile(id), { force: true });
 }
 
-export const sessionFile = (id: string) => join(DATA, 'sessions', `${slug(id)}.json`);
+export const sessionFile = (id: string) => join(root(), 'sessions', `${slug(id)}.json`);
 
 export async function saveSession(id: string, state: unknown) {
-  await mkdir(join(DATA, 'sessions'), { recursive: true, mode: 0o700 });
+  await mkdir(join(root(), 'sessions'), { recursive: true, mode: 0o700 });
   await writeFile(sessionFile(id), JSON.stringify(state), { mode: 0o600 });
   await chmod(sessionFile(id), 0o600);
 }
 
-const runDir = (key: string) => join(DATA, 'runs', slug(key));
+const runDir = (key: string) => join(root(), 'runs', slug(key));
 
 export async function saveRun(key: string, id: string, run: unknown) {
   await mkdir(runDir(key), { recursive: true });
   await writeFile(join(runDir(key), `${id}.json`), JSON.stringify(run));
+  for (const old of (await runIds(key)).slice(KEEP_RUNS)) await rm(join(runDir(key), `${old}.json`), { force: true });
 }
 
 /** Newest first. */

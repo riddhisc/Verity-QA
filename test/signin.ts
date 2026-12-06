@@ -33,7 +33,7 @@ const call = (path: string, headers: Record<string, string> = {}, method = 'GET'
   });
 const jar = (r: { cookies: string[] }) => r.cookies.map(c => c.split(';')[0]).filter(c => !c.endsWith('=')).join('; ');
 try {
-  assert.deepEqual(JSON.parse((await call('/auth/options')).text), { github: true, password: false });
+  assert.deepEqual(JSON.parse((await call('/auth/options')).text), { github: true, google: false, password: false, open: false });
   assert.equal((await call('/')).code, 302);
   assert.equal((await call('/api/login', { 'content-type': 'application/json' }, 'POST', '{"password":"x"}')).code, 401);
   assert.equal((await call('/', { authorization: 'Basic ' + Buffer.from('a:').toString('base64') })).code, 302, 'empty password must not work');
@@ -59,10 +59,11 @@ try {
   assert.match(ok.cookies.join(), /vqa_session=[^;]+; .*HttpOnly.*SameSite=Lax.*Secure/);
   const cookie = jar(ok);
   assert.equal((await call('/', { cookie })).code, 200);
-  assert.deepEqual(JSON.parse((await call('/api/session', { cookie })).text), { passwordProtected: true, user: 'friend' });
+  assert.deepEqual(JSON.parse((await call('/api/session', { cookie })).text), { passwordProtected: true, user: 'friend', role: 'owner' });
   // A forged or edited session is refused.
-  const [expires, , mac] = cookie.replace('vqa_session=', '').split('.');
-  assert.equal((await call('/', { cookie: `vqa_session=${expires}.owner.${mac}` })).code, 302);
+  const [payload, mac] = cookie.replace('vqa_session=', '').split('.');
+  const forged = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(payload, 'base64url').toString()), k: 'owner' })).toString('base64url');
+  assert.equal((await call('/', { cookie: `vqa_session=${forged}.${mac}` })).code, 302);
   console.log('GitHub sign-in checks passed');
 } finally {
   server.kill(); fake.close();

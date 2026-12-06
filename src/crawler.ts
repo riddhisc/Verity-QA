@@ -1,3 +1,4 @@
+import { isPublicHost } from './netguard.ts';
 import { chromium, type Browser, type Page, type CDPSession } from 'playwright';
 import { VIEWPORTS, type Options, type PageResult, type ElementResult, type Speed, type Emit } from './types.ts';
 import { isRisky, isIgnoredPath } from './safety.ts';
@@ -163,7 +164,10 @@ export class Crawler {
           return route.abort('blockedbyclient');
         });
         // Let WebSocket messages arrive, but send none from the page.
-        await context.routeWebSocket(/.*/, ws => { ws.connectToServer(); ws.onMessage(() => { this.blocked.push(`WebSocket message to ${ws.url()}`); }); });
+        await context.routeWebSocket(/.*/, async ws => {
+          if (this.opts.publicOnly && !(await isPublicHost(new URL(ws.url()).hostname))) { await ws.close(); return; }
+          ws.connectToServer(); ws.onMessage(() => { this.blocked.push(`WebSocket message to ${ws.url()}`); });
+        });
         // Requests sent while a page is closing can slip past interception, so stop them inside the page too.
         await context.exposeBinding('__sitetesterBlocked', (_source, what: string) => { this.blocked.push(what); });
         await context.addInitScript(() => {
@@ -184,6 +188,15 @@ export class Crawler {
           addEventListener('click', e => (e.target as Element).closest?.('a[ping]')?.removeAttribute('ping'), true);
           addEventListener('submit', e => { w.__heldSubmit = true; e.preventDefault(); }, true);
           HTMLFormElement.prototype.submit = () => { w.__heldSubmit = true; };
+        });
+      }
+      if (this.opts.publicOnly) {
+        // Registered after the dry-run rule, so it runs first.
+        await context.route('**/*', async route => {
+          const url = new URL(route.request().url());
+          if (!['http:', 'https:', 'ws:', 'wss:'].includes(url.protocol) || await isPublicHost(url.hostname)) return route.fallback();
+          this.blocked.push(`Blocked private address ${url.hostname}`);
+          return route.abort('blockedbyclient');
         });
       }
       await context.addInitScript(`try {

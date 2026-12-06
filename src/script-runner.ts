@@ -3,11 +3,11 @@ import { Crawler } from './crawler.ts';
 import { PASSWORD, riskyStep, isCheck, type Step } from './steps.ts';
 import type { Emit, Mode, Speed } from './types.ts';
 
-export interface ScriptRun { url: string; steps: Step[]; mode: Mode; speed: Speed; password?: string; storageState?: string }
+export interface ScriptRun { url: string; steps: Step[]; mode: Mode; speed: Speed; password?: string; storageState?: string; publicOnly?: boolean }
 
 export function scriptRunner(run: ScriptRun, emit: Emit) {
   const browser = new Crawler({
-    url: run.url, mode: run.mode, speed: run.speed, storageState: run.storageState, viewport: 'desktop', testElements: false,
+    url: run.url, mode: run.mode, speed: run.speed, storageState: run.storageState, viewport: 'desktop', testElements: false, publicOnly: run.publicOnly,
     maxPages: 1, maxDepth: 0, maxElements: 1, ignorePaths: [], ignoreSelectors: [], expectations: [],
   }, emit);
 

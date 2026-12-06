@@ -2,6 +2,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { GithubScan, getToken, parseGithubTarget } from './github.ts';
 
+/** Each signed-in person gets their own copy of this state. */
+export function createGithub() {
 const clients = new Set<ServerResponse>();
 let scan: GithubScan | null = null;
 
@@ -12,14 +14,14 @@ const snapshot = () => ({
   repos: scan ? [...scan.repos.values()] : [],
 });
 
-export function githubEvents(req: IncomingMessage, res: ServerResponse) {
+function githubEvents(req: IncomingMessage, res: ServerResponse) {
   res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
   send(res, 'snapshot', snapshot());
   clients.add(res);
   req.on('close', () => clients.delete(res));
 }
 
-export function githubAction(action: string, input: any) {
+function githubAction(action: string, input: any) {
   if (action === 'stop') { scan?.stop(); return {}; }
   if (action !== 'start') throw new Error('Not found');
   if (scan && ['running', 'stopping'].includes(scan.run.status)) throw new Error('A scan is already running. Stop it first.');
@@ -36,4 +38,7 @@ export function githubAction(action: string, input: any) {
   broadcast('snapshot', snapshot());
   void next.start();
   return {};
+}
+
+return { githubEvents, githubAction };
 }

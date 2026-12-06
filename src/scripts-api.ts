@@ -7,6 +7,8 @@ import { scriptRunner } from './script-runner.ts';
 import { validate, toScript, type Step } from './steps.ts';
 import * as store from './store.ts';
 
+/** Each signed-in person gets their own copy of this state. */
+export function createScripts() {
 const clients = new Set<ServerResponse>();
 let recorder: Recorder | null = null;
 let starting = false;
@@ -36,7 +38,7 @@ async function sessionFor(url: string, id: unknown) {
   return existsSync(file) ? file : undefined;
 }
 
-export function scriptEvents(req: IncomingMessage, res: ServerResponse) {
+function scriptEvents(req: IncomingMessage, res: ServerResponse) {
   res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
   send(res, 'state', state());
   if (recorder) send(res, 'recorded', recorder.steps);
@@ -44,9 +46,9 @@ export function scriptEvents(req: IncomingMessage, res: ServerResponse) {
   req.on('close', () => clients.delete(res));
 }
 
-export const scriptModels = models;
+const scriptModels = models;
 
-export async function scriptAction(action: string, input: any): Promise<unknown> {
+async function scriptAction(action: string, input: any): Promise<unknown> {
   if (action === 'control') {
     if (input.action === 'stop') runner?.stop();
     return state();
@@ -104,4 +106,7 @@ export async function scriptAction(action: string, input: any): Promise<unknown>
     return state();
   }
   throw new Error('Not found');
+}
+
+return { scriptEvents, scriptModels, scriptAction };
 }

@@ -1,13 +1,16 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { chromium, type Browser, type BrowserContext } from 'playwright';
 import type { Crawler } from './crawler.ts';
 import { prepare, type Job } from './runner.ts';
 import * as store from './store.ts';
-import { githubAction, githubEvents } from './github-api.ts';
-import { scriptAction, scriptEvents, scriptModels } from './scripts-api.ts';
+import { createGithub } from './github-api.ts';
+import { createScripts } from './scripts-api.ts';
+import * as limits from './limits.ts';
+import { assertPublicUrl } from './netguard.ts';
 import { toHtml, type Run } from './report.ts';
 import { VIEWPORTS, type Speed, type ViewportName } from './types.ts';
 
@@ -18,68 +21,152 @@ const HOST = process.env.HOST || (onRender ? '0.0.0.0' : '127.0.0.1');
 // Set both to put the tool on a server behind HTTPS. See DEPLOY.md.
 const PUBLIC_HOST = (process.env.PUBLIC_HOST || renderHost).trim().toLowerCase();
 const PASSWORD = process.env.APP_PASSWORD ?? '';
-// Sign in with GitHub: each person uses their own GitHub account; only listed users get in.
+const list = (v?: string) => (v ?? '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+/** Anyone with a Google or GitHub account may sign in as a limited guest. Owners (listed below, or the password) get every feature. */
+const OPEN_SIGNUP = ['1', 'true', 'yes'].includes((process.env.OPEN_SIGNUP ?? '').toLowerCase());
 const GH_ID = process.env.GITHUB_CLIENT_ID ?? '';
 const GH_SECRET = process.env.GITHUB_CLIENT_SECRET ?? '';
-const ALLOWED = (process.env.ALLOWED_GITHUB_USERS ?? '').split(',').map(u => u.trim().toLowerCase()).filter(Boolean);
-const GITHUB_LOGIN = GH_ID !== '' && GH_SECRET !== '' && ALLOWED.length > 0;
-const OAUTH_BASE = process.env.SITETESTER_GITHUB_OAUTH_BASE || 'https://github.com'; // changed only by tests
+const OWNER_GITHUB = list(process.env.ALLOWED_GITHUB_USERS);
+const G_ID = process.env.GOOGLE_CLIENT_ID ?? '';
+const G_SECRET = process.env.GOOGLE_CLIENT_SECRET ?? '';
+const OWNER_EMAILS = list(process.env.OWNER_EMAILS);
+const GITHUB_LOGIN = GH_ID !== '' && GH_SECRET !== '';
+const GOOGLE_LOGIN = G_ID !== '' && G_SECRET !== '';
+// The next five are changed only by tests.
+const OAUTH_BASE = process.env.SITETESTER_GITHUB_OAUTH_BASE || 'https://github.com';
 const API_BASE = process.env.SITETESTER_GITHUB_API_BASE || 'https://api.github.com';
-const AUTH_ON = PASSWORD !== '' || GITHUB_LOGIN;
+const GOOGLE_AUTH = process.env.SITETESTER_GOOGLE_AUTH || 'https://accounts.google.com/o/oauth2/v2/auth';
+const GOOGLE_TOKEN = process.env.SITETESTER_GOOGLE_TOKEN || 'https://oauth2.googleapis.com/token';
+const GOOGLE_INFO = process.env.SITETESTER_GOOGLE_INFO || 'https://openidconnect.googleapis.com/v1/userinfo';
+const AUTH_ON = PASSWORD !== '' || GITHUB_LOGIN || GOOGLE_LOGIN;
 const exposed = PUBLIC_HOST !== '' || HOST !== '127.0.0.1';
-if ((GH_ID || GH_SECRET || process.env.ALLOWED_GITHUB_USERS) && !GITHUB_LOGIN) {
-  console.error('GitHub sign-in needs GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET and ALLOWED_GITHUB_USERS (at least one user name).');
-  process.exit(1);
-}
-if (PASSWORD !== '' && PASSWORD.length < 12) {
-  console.error('APP_PASSWORD must have at least 12 characters.');
-  process.exit(1);
-}
-if (exposed && !AUTH_ON) {
-  console.error('Set up sign-in (GitHub sign-in, or APP_PASSWORD with 12+ characters) before making SiteTester reachable from other computers.');
-  process.exit(1);
-}
+const stop = (message: string): never => { console.error(message); process.exit(1); };
+if ((GH_ID !== '') !== (GH_SECRET !== '')) stop('GitHub sign-in needs both GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET.');
+if ((G_ID !== '') !== (G_SECRET !== '')) stop('Google sign-in needs both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.');
+if (GITHUB_LOGIN && !OPEN_SIGNUP && !OWNER_GITHUB.length) stop('GitHub sign-in needs ALLOWED_GITHUB_USERS (owners) or OPEN_SIGNUP=1.');
+if (GOOGLE_LOGIN && !OPEN_SIGNUP && !OWNER_EMAILS.length) stop('Google sign-in needs OWNER_EMAILS (owners) or OPEN_SIGNUP=1.');
+if (OWNER_GITHUB.length && !GITHUB_LOGIN) stop('ALLOWED_GITHUB_USERS needs GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET.');
+if (OWNER_EMAILS.length && !GOOGLE_LOGIN) stop('OWNER_EMAILS needs GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.');
+if (OPEN_SIGNUP && !GITHUB_LOGIN && !GOOGLE_LOGIN) stop('OPEN_SIGNUP=1 needs Google or GitHub sign-in to be set up.');
+if (PASSWORD !== '' && PASSWORD.length < 12) stop('APP_PASSWORD must have at least 12 characters.');
+if (exposed && !AUTH_ON) stop('Set up sign-in (Google, GitHub, or APP_PASSWORD with 12+ characters) before making SiteTester reachable from other computers.');
+
 const digest = (v: string) => createHash('sha256').update(v).digest();
-/** Browser password prompt. Any user name is accepted; only the password is checked. */
+
+/** A person who is signed in. Everyone has their own data folder; owners also get every feature. */
+interface Account { key: string; label: string; owner: boolean }
+const OWNER: Account = { key: 'owner', label: 'owner', owner: true };
+const dirOf = (a: Account) => a.key === 'owner' ? store.DATA : join(store.DATA, 'users', a.key);
+
 const SESSION_DAYS = 7;
-const sessionKey = createHash('sha256').update(`verity-qa-session:${PASSWORD}:${GH_SECRET}`).digest();
+const sessionKey = createHash('sha256').update(`verity-qa-session:${PASSWORD}:${GH_SECRET}:${G_SECRET}`).digest();
 const sign = (text: string) => createHmac('sha256', sessionKey).update(text).digest('hex');
-/** A session says who signed in and until when; it cannot be forged without the server's secrets. */
-const makeSession = (user: string) => { const expires = String(Date.now() + SESSION_DAYS * 864e5); return `${expires}.${user}.${sign(`${expires}.${user}`)}`; };
-function sessionUser(value: string): string | null {
-  const [expires = '', user = '', mac = ''] = value.split('.');
-  const good = Buffer.from(sign(`${expires}.${user}`));
+/** The session cookie says who signed in and until when; it cannot be forged without the server's secrets. */
+const makeSession = (a: Account) => {
+  const payload = Buffer.from(JSON.stringify({ k: a.key, l: a.label, o: a.owner, e: Date.now() + SESSION_DAYS * 864e5 })).toString('base64url');
+  return `${payload}.${sign(payload)}`;
+};
+function accountOf(value: string): Account | null {
+  const [payload = '', mac = ''] = value.split('.');
+  const good = Buffer.from(sign(payload));
   const given = Buffer.from(mac);
-  const ok = Number(expires) > Date.now() && user !== '' && good.length === given.length && timingSafeEqual(good, given);
-  return ok ? user : null;
+  if (!payload || good.length !== given.length || !timingSafeEqual(good, given)) return null;
+  try {
+    const s = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    if (!(s.e > Date.now()) || !/^(owner|(google|github)-[a-z0-9_-]{1,64})$/.test(s.k)) return null;
+    return { key: s.k, label: String(s.l).slice(0, 120), owner: s.o === true };
+  } catch { return null; }
 }
 const cookie = (req: IncomingMessage, name: string) =>
   (req.headers.cookie ?? '').split(';').map(c => c.trim().split('=')).find(([k]) => k === name)?.[1] ?? '';
 // Stops guessing: at most 10 wrong passwords in 10 minutes, for everyone.
 let failures: number[] = [];
-function allowed(req: IncomingMessage): boolean {
-  if (!AUTH_ON) return true;
-  if (sessionUser(cookie(req, 'vqa_session'))) return true;
-  if (PASSWORD === '') return false;
+/** Who is making this request, or null when they must sign in. */
+function who(req: IncomingMessage): Account | null {
+  if (!AUTH_ON) return OWNER;
+  const known = accountOf(cookie(req, 'vqa_session'));
+  if (known) return known;
+  if (PASSWORD === '') return null;
   const [scheme, encoded = ''] = (req.headers.authorization ?? '').split(' ');
   const given = Buffer.from(encoded, 'base64').toString('utf8');
   const colon = given.indexOf(':');
-  return scheme === 'Basic' && colon >= 0 && timingSafeEqual(digest(given.slice(colon + 1)), digest(PASSWORD));
+  return scheme === 'Basic' && colon >= 0 && timingSafeEqual(digest(given.slice(colon + 1)), digest(PASSWORD)) ? OWNER : null;
 }
-const clients = new Set<ServerResponse>();
-let crawler: Crawler | null = null;
-let running = false;
-let cancelled = false;
-let logs: string[] = [];
-let reports: object[] = [];
-let login: { project: string; browser: Browser; context: BrowserContext } | null = null;
+const esc = (v: string) => v.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const NOT_FOR_GUESTS = 'This is not available for guest accounts.';
+
+async function githubAccount(code: string, redirect: string): Promise<Account | null> {
+  const token = await (await fetch(`${OAUTH_BASE}/login/oauth/access_token`, {
+    method: 'POST', signal: AbortSignal.timeout(15_000),
+    headers: { accept: 'application/json', 'content-type': 'application/json' },
+    body: JSON.stringify({ client_id: GH_ID, client_secret: GH_SECRET, code, redirect_uri: redirect }),
+  })).json() as { access_token?: string };
+  if (!token.access_token) return null;
+  const me = await (await fetch(`${API_BASE}/user`, {
+    signal: AbortSignal.timeout(15_000),
+    headers: { authorization: `Bearer ${token.access_token}`, accept: 'application/vnd.github+json', 'user-agent': 'verity-qa' },
+  })).json() as { login?: string };
+  const login = String(me.login ?? '').toLowerCase();
+  return /^[a-z0-9-]{1,39}$/.test(login) ? { key: `github-${login}`, label: login, owner: OWNER_GITHUB.includes(login) } : null;
+}
+
+async function googleAccount(code: string, redirect: string): Promise<Account | null> {
+  const token = await (await fetch(GOOGLE_TOKEN, {
+    method: 'POST', signal: AbortSignal.timeout(15_000),
+    headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ code, client_id: G_ID, client_secret: G_SECRET, redirect_uri: redirect, grant_type: 'authorization_code' }),
+  })).json() as { access_token?: string };
+  if (!token.access_token) return null;
+  const me = await (await fetch(GOOGLE_INFO, {
+    signal: AbortSignal.timeout(15_000), headers: { authorization: `Bearer ${token.access_token}` },
+  })).json() as { sub?: string; email?: string; email_verified?: boolean };
+  const email = String(me.email ?? '').toLowerCase();
+  if (!/^\d{5,30}$/.test(String(me.sub)) || me.email_verified !== true || !/^[^\s<>"'&]+@[^\s<>"'&]+$/.test(email)) return null;
+  return { key: `google-${me.sub}`, label: email, owner: OWNER_EMAILS.includes(email) };
+}
+
+const PROVIDERS: Record<string, { on: boolean; id: string; authorize: string; scope: string }> = {
+  github: { on: GITHUB_LOGIN, id: GH_ID, authorize: `${OAUTH_BASE}/login/oauth/authorize`, scope: '' },
+  google: { on: GOOGLE_LOGIN, id: G_ID, authorize: GOOGLE_AUTH, scope: 'openid email' },
+};
+
+/** Everything one signed-in person is running right now. People never share this. */
+class Live {
+  clients = new Set<ServerResponse>();
+  crawler: Crawler | null = null;
+  running = false;
+  cancelled = false;
+  logs: string[] = [];
+  reports: object[] = [];
+  login: { project: string; browser: Browser; context: BrowserContext } | null = null;
+  seen = Date.now();
+}
+const lives = new Map<string, Live>();
+const liveOf = (key: string) => {
+  let live = lives.get(key);
+  if (!live) lives.set(key, live = new Live());
+  live.seen = Date.now();
+  return live;
+};
+const tools = new Map<string, { scripts: ReturnType<typeof createScripts>; github: ReturnType<typeof createGithub> }>();
+const toolsOf = (key: string) => {
+  let t = tools.get(key);
+  if (!t) tools.set(key, t = { scripts: createScripts(), github: createGithub() });
+  return t;
+};
+// Forget people who left, so memory does not grow forever.
+setInterval(() => {
+  for (const [key, live] of lives) {
+    if (!live.running && !live.login && !live.clients.size && Date.now() - live.seen > 3_600_000) { lives.delete(key); tools.delete(key); }
+  }
+}, 600_000).unref();
 
 const send = (res: ServerResponse, type: string, data: unknown) =>
   res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
-const state = () => ({ running, paused: crawler?.paused ?? false, login: login?.project ?? null });
-function broadcast(type: string, data: unknown) {
-  if (type === 'log') logs = [...logs, data as string].slice(-300);
-  for (const res of clients) {
+const state = (st: Live) => ({ running: st.running, paused: st.crawler?.paused ?? false, login: st.login?.project ?? null });
+function broadcast(st: Live, type: string, data: unknown) {
+  if (type === 'log') st.logs = [...st.logs, data as string].slice(-300);
+  for (const res of st.clients) {
     if (type === 'frame' && res.writableLength > 1_000_000) continue; // drop frames for slow viewers
     send(res, type, data);
   }
@@ -97,7 +184,9 @@ async function body(req: IncomingMessage): Promise<any> {
   return size ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {};
 }
 
-async function buildJobs(input: any): Promise<Job[]> {
+async function buildJobs(input: any, guest: boolean): Promise<Job[]> {
+  // Guests get safe mode, at most two screen sizes, and only their own saved project.
+  if (guest) input = { ...input, mode: 'dry', all: false, viewports: Array.isArray(input.viewports) ? input.viewports.slice(0, limits.GUEST.maxViewports) : [] };
   if (input.mode === 'full' && input.confirmFull !== true) throw new Error('Full mode needs confirmation');
   const viewports = (input.viewports as ViewportName[] | undefined)?.filter(v => Object.hasOwn(VIEWPORTS, v));
   if (!viewports?.length) throw new Error('Choose at least one screen size');
@@ -112,59 +201,66 @@ async function buildJobs(input: any): Promise<Job[]> {
     targets = [{ name: sameSite ? project.name : settings.url, project: sameSite ? project.id : undefined, settings }];
   }
   if (!targets.length) throw new Error('No saved projects yet');
+  if (guest) {
+    for (const t of targets) {
+      await assertPublicUrl(t.settings.url);
+      t.settings = { ...t.settings, maxPages: Math.min(t.settings.maxPages, limits.GUEST.maxPages),
+        maxDepth: Math.min(t.settings.maxDepth, limits.GUEST.maxDepth), maxElements: Math.min(t.settings.maxElements, limits.GUEST.maxElements) };
+    }
+  }
   return targets.flatMap(t => viewports.map(viewport => ({
     name: t.name, project: t.project,
     options: {
       ...t.settings, viewport, speed: speedOf(input.speed), mode: input.mode === 'full' ? 'full' as const : 'dry' as const,
-      testElements: input.testElements !== false,
+      testElements: input.testElements !== false, publicOnly: guest || undefined,
       storageState: t.project && existsSync(store.sessionFile(t.project)) ? store.sessionFile(t.project) : undefined,
     },
   })));
 }
 
-async function runAll(jobs: Job[]) {
+async function runAll(st: Live, jobs: Job[]) {
   let speed = jobs[0].options.speed;
   for (const job of jobs) {
-    if (cancelled) break;
-    logs = [];
-    broadcast('reset', null);
-    const { crawler: current, execute } = prepare(job, broadcast);
-    if (crawler) speed = crawler.speed;
+    if (st.cancelled) break;
+    st.logs = [];
+    broadcast(st, 'reset', null);
+    const { crawler: current, execute } = prepare(job, (type, data) => broadcast(st, type, data));
+    if (st.crawler) speed = st.crawler.speed;
     current.speed = speed;
-    crawler = current;
-    broadcast('log', `Testing ${job.name} (${job.options.viewport}, ${job.options.mode === 'dry' ? 'dry run' : 'full mode'})`);
+    st.crawler = current;
+    broadcast(st, 'log', `Testing ${job.name} (${job.options.viewport}, ${job.options.mode === 'dry' ? 'dry run' : 'full mode'})`);
     const run = await execute();
     const report = { key: run.key, id: run.id, name: run.name, viewport: run.viewport, failures: run.issues.length,
       completed: run.completed, comparison: run.comparison && {
         new: run.comparison.new.length, stillBroken: run.comparison.stillBroken.length, fixed: run.comparison.fixed.length } };
-    reports.push(report);
-    broadcast('report', report);
-    broadcast('log', run.error ? `Run failed: ${run.error}` : run.completed ? 'Run finished' : 'Run stopped');
+    st.reports.push(report);
+    broadcast(st, 'report', report);
+    broadcast(st, 'log', run.error ? `Run failed: ${run.error}` : run.completed ? 'Run finished' : 'Run stopped');
   }
 }
 
-async function startLogin(id: string) {
+async function startLogin(st: Live, id: string) {
   const project = (await store.projects()).find(p => p.id === id);
   if (!project) throw new Error('Save the project first');
-  if (login) throw new Error('A sign-in window is already open');
+  if (st.login) throw new Error('A sign-in window is already open');
   const browser = await chromium.launch({ headless: process.env.SITETESTER_HEADLESS_LOGIN === '1' });
   try {
     const context = await browser.newContext();
-    login = { project: id, browser, context };
-    browser.on('disconnected', () => { if (login?.browser === browser) { login = null; broadcast('state', state()); } });
+    st.login = { project: id, browser, context };
+    browser.on('disconnected', () => { if (st.login?.browser === browser) { st.login = null; broadcast(st, 'state', state(st)); } });
     await (await context.newPage()).goto(project.url);
   } catch (e) {
     await browser.close();
-    login = null;
+    st.login = null;
     throw e;
   }
 }
 
-async function finishLogin(save: boolean) {
-  if (!login) throw new Error('No sign-in window is open. If you closed it, start sign-in again.');
-  const { project, browser, context } = login;
+async function finishLogin(st: Live, save: boolean) {
+  if (!st.login) throw new Error('No sign-in window is open. If you closed it, start sign-in again.');
+  const { project, browser, context } = st.login;
   if (save) await store.saveSession(project, await context.storageState({ indexedDB: true }));
-  login = null;
+  st.login = null;
   await browser.close();
 }
 
@@ -203,48 +299,38 @@ createServer(async (req, res) => {
         failures.push(Date.now());
         return json(401, { error: 'Wrong password' });
       }
-      res.setHeader('set-cookie', `vqa_session=${makeSession('password')}; Max-Age=${SESSION_DAYS * 86400}; Path=/; HttpOnly; SameSite=Lax${secure}`);
+      res.setHeader('set-cookie', `vqa_session=${makeSession(OWNER)}; Max-Age=${SESSION_DAYS * 86400}; Path=/; HttpOnly; SameSite=Lax${secure}`);
       return json(200, {});
     }
-    if (AUTH_ON && path === '/auth/options') return json(200, { github: GITHUB_LOGIN, password: PASSWORD !== '' });
-    if (GITHUB_LOGIN && path === '/auth/github') {
-      const state = randomBytes(16).toString('hex');
-      const redirect = `${origin}/auth/github/callback`;
-      res.writeHead(302, {
-        'set-cookie': `vqa_state=${state}; Max-Age=600; Path=/; HttpOnly; SameSite=Lax${secure}`,
-        location: `${OAUTH_BASE}/login/oauth/authorize?${new URLSearchParams({ client_id: GH_ID, redirect_uri: redirect, state })}`,
-      });
-      return res.end();
-    }
-    if (GITHUB_LOGIN && path === '/auth/github/callback') {
+    if (AUTH_ON && path === '/auth/options') return json(200, { github: GITHUB_LOGIN, google: GOOGLE_LOGIN, password: PASSWORD !== '', open: OPEN_SIGNUP });
+    const oauth = path.match(/^\/auth\/(github|google)(\/callback)?$/);
+    if (oauth && PROVIDERS[oauth[1]].on) {
+      const name = oauth[1], provider = PROVIDERS[name];
+      const redirect = `${origin}/auth/${name}/callback`;
+      if (!oauth[2]) {
+        const state = randomBytes(16).toString('hex');
+        const query = new URLSearchParams({ client_id: provider.id, redirect_uri: redirect, state });
+        if (provider.scope) { query.set('scope', provider.scope); query.set('response_type', 'code'); query.set('prompt', 'select_account'); }
+        res.writeHead(302, { 'set-cookie': `vqa_state=${state}; Max-Age=600; Path=/; HttpOnly; SameSite=Lax${secure}`, location: `${provider.authorize}?${query}` });
+        return res.end();
+      }
       const page = (code: number, message: string) => {
         res.writeHead(code, { 'content-type': 'text/html; charset=utf-8' });
         res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in · Verity-QA</title><link rel="stylesheet" href="/style.css"><body style="display:grid;place-items:center;min-height:100vh;padding:24px"><div style="max-width:420px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:32px"><h1 style="font-size:22px">Could not sign you in</h1><p class="hint" style="margin:10px 0 20px">${message}</p><a href="/login">Back to sign in</a></div>`);
       };
-      const state = searchParams.get('state') ?? '';
+      const given = searchParams.get('state') ?? '';
       const expected = cookie(req, 'vqa_state');
       const code = searchParams.get('code');
-      if (!code || !expected || state.length !== expected.length || !timingSafeEqual(Buffer.from(state), Buffer.from(expected))) {
+      if (!code || !expected || given.length !== expected.length || !timingSafeEqual(Buffer.from(given), Buffer.from(expected))) {
         return page(400, 'The sign-in link expired or was opened in a different browser. Please start again.');
       }
-      let user = '';
-      try {
-        const token = await (await fetch(`${OAUTH_BASE}/login/oauth/access_token`, {
-          method: 'POST', signal: AbortSignal.timeout(15_000),
-          headers: { accept: 'application/json', 'content-type': 'application/json' },
-          body: JSON.stringify({ client_id: GH_ID, client_secret: GH_SECRET, code, redirect_uri: `${origin}/auth/github/callback` }),
-        })).json() as { access_token?: string };
-        if (!token.access_token) return page(400, 'GitHub did not accept the sign-in. Please start again.');
-        const me = await (await fetch(`${API_BASE}/user`, {
-          signal: AbortSignal.timeout(15_000),
-          headers: { authorization: `Bearer ${token.access_token}`, accept: 'application/vnd.github+json', 'user-agent': 'verity-qa' },
-        })).json() as { login?: string };
-        user = String(me.login ?? '').toLowerCase();
-      } catch { return page(502, 'Could not reach GitHub. Try again in a moment.'); }
-      if (!/^[a-z0-9-]{1,39}$/.test(user)) return page(400, 'GitHub did not return a user name.');
-      if (!ALLOWED.includes(user)) return page(403, `The GitHub account <b>${user}</b> does not have access. Ask the owner to add it.`);
+      let account: Account | null;
+      try { account = name === 'github' ? await githubAccount(code, redirect) : await googleAccount(code, redirect); }
+      catch { return page(502, 'Could not reach the sign-in service. Try again in a moment.'); }
+      if (!account) return page(400, 'The sign-in was not accepted. Please start again.');
+      if (!account.owner && !OPEN_SIGNUP) return page(403, `The account <b>${esc(account.label)}</b> does not have access. Ask the owner to add it.`);
       res.writeHead(302, {
-        'set-cookie': [`vqa_session=${makeSession(user)}; Max-Age=${SESSION_DAYS * 86400}; Path=/; HttpOnly; SameSite=Lax${secure}`,
+        'set-cookie': [`vqa_session=${makeSession(account)}; Max-Age=${SESSION_DAYS * 86400}; Path=/; HttpOnly; SameSite=Lax${secure}`,
           `vqa_state=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax${secure}`],
         location: '/',
       });
@@ -255,10 +341,18 @@ createServer(async (req, res) => {
       res.writeHead(200, { 'content-type': page[1] });
       return res.end(await readFile(new URL(`../public/${page[0]}`, import.meta.url)));
     }
-    if (!allowed(req)) {
+    const me = who(req);
+    if (!me) {
       if (req.method === 'GET' && !path.startsWith('/api/')) { res.writeHead(302, { location: '/login' }); return res.end(); }
       return json(401, { error: 'Sign in required' });
     }
+    const guest = !me.owner;
+    const st = liveOf(me.key);
+    if (path === '/api/session') {
+      return json(200, { passwordProtected: AUTH_ON, user: me.label, role: guest ? 'guest' : 'owner', limits: guest ? limits.GUEST : undefined });
+    }
+    // From here on, everything this person reads or saves stays in their own folder.
+    await store.scope.run(dirOf(me), async () => {
     if (path === '/api/session') return json(200, { passwordProtected: AUTH_ON, user: sessionUser(cookie(req, 'vqa_session')) });
 
     if (req.method === 'POST') {
@@ -269,37 +363,49 @@ createServer(async (req, res) => {
         return json(200, {});
       }
       const input = await body(req);
-      if (path.startsWith('/api/github/')) return json(200, githubAction(path.slice('/api/github/'.length), input));
-      if (path.startsWith('/api/script/')) return json(200, await scriptAction(path.slice('/api/script/'.length), input));
+      if (path.startsWith('/api/github/')) return guest ? json(403, { error: NOT_FOR_GUESTS }) : json(200, toolsOf(me.key).github.githubAction(path.slice('/api/github/'.length), input));
+      if (path.startsWith('/api/script/')) return guest ? json(403, { error: NOT_FOR_GUESTS }) : json(200, await toolsOf(me.key).scripts.scriptAction(path.slice('/api/script/'.length), input));
+      if (guest && path.startsWith('/api/login/')) return json(403, { error: NOT_FOR_GUESTS });
       if (path === '/api/start') {
-        if (running) return json(409, { error: 'A test is already running' });
-        running = true; cancelled = false; crawler = null; reports = [];
+        if (st.running) return json(409, { error: 'A test is already running' });
+        const release = limits.acquire(me.key, guest);
+        st.running = true; st.cancelled = false; st.crawler = null; st.reports = [];
         let jobs: Job[];
-        try { jobs = await buildJobs(input); } catch (e) { running = false; throw e; }
-        broadcast('reports', []);
-        broadcast('state', state());
-        runAll(jobs)
-          .catch(e => broadcast('log', `Run failed: ${e.message.split('\n')[0]}`))
-          .finally(() => { running = false; if (crawler) crawler.paused = false; broadcast('state', state()); });
+        try { jobs = await buildJobs(input, guest); } catch (e) { st.running = false; release(); throw e; }
+        const timer = guest ? setTimeout(() => {
+          st.cancelled = true; st.crawler?.stop();
+          broadcast(st, 'log', `Stopped: tests for guest accounts last at most ${limits.GUEST.maxMinutes} minutes.`);
+        }, limits.GUEST.maxMinutes * 60_000) : undefined;
+        broadcast(st, 'reports', []);
+        broadcast(st, 'state', state(st));
+        runAll(st, jobs)
+          .catch(e => broadcast(st, 'log', `Run failed: ${e.message.split('\n')[0]}`))
+          .finally(() => { clearTimeout(timer); release(); st.running = false; if (st.crawler) st.crawler.paused = false; broadcast(st, 'state', state(st)); });
       } else if (path === '/api/control') {
-        if (input.action === 'stop') { cancelled = true; crawler?.stop(); }
-        if (input.action === 'pause' && crawler && running) crawler.paused = true;
-        if (input.action === 'resume') crawler?.resume();
-        if (input.action === 'step') crawler?.step();
-        if (input.action === 'speed' && crawler) crawler.speed = speedOf(input.speed);
-      } else if (path === '/api/projects') return json(200, await store.saveProject(input));
+        if (input.action === 'stop') { st.cancelled = true; st.crawler?.stop(); }
+        if (input.action === 'pause' && st.crawler && st.running) st.crawler.paused = true;
+        if (input.action === 'resume') st.crawler?.resume();
+        if (input.action === 'step') st.crawler?.step();
+        if (input.action === 'speed' && st.crawler) st.crawler.speed = speedOf(input.speed);
+      } else if (path === '/api/projects') {
+        const saved = await store.projects();
+        if (guest && saved.length >= limits.GUEST.maxProjects && !saved.some(p => p.id === store.slug(String(input.name ?? '')))) {
+          throw new Error(`Guest accounts can save up to ${limits.GUEST.maxProjects} projects. Delete one first.`);
+        }
+        return json(200, await store.saveProject(input));
+      }
       else if (path === '/api/projects/delete') { await store.deleteProject(String(input.id)); return json(200, {}); }
-      else if (path === '/api/login/start') await startLogin(String(input.project));
-      else if (path === '/api/login/save') await finishLogin(true);
-      else if (path === '/api/login/cancel') await finishLogin(false);
+      else if (path === '/api/login/start') await startLogin(st, String(input.project));
+      else if (path === '/api/login/save') await finishLogin(st, true);
+      else if (path === '/api/login/cancel') await finishLogin(st, false);
       else return json(404, { error: 'Not found' });
-      broadcast('state', state());
-      return json(200, state());
+      broadcast(st, 'state', state(st));
+      return json(200, state(st));
     }
 
-    if (path === '/api/github/events') return githubEvents(req, res);
-    if (path === '/api/script/events') return scriptEvents(req, res);
-    if (path === '/api/script/models') return json(200, await scriptModels());
+    if (path === '/api/github/events') return guest ? json(403, { error: NOT_FOR_GUESTS }) : toolsOf(me.key).github.githubEvents(req, res);
+    if (path === '/api/script/events') return guest ? json(403, { error: NOT_FOR_GUESTS }) : toolsOf(me.key).scripts.scriptEvents(req, res);
+    if (path === '/api/script/models') return json(200, guest ? [] : await toolsOf(me.key).scripts.scriptModels());
     if (path === '/api/projects') {
       return json(200, (await store.projects()).map(p => ({ ...p, signedIn: existsSync(store.sessionFile(p.id)) })));
     }
@@ -316,21 +422,23 @@ createServer(async (req, res) => {
     if (path === '/api/events') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
       send(res, 'reset', null);
-      for (const r of crawler?.results ?? []) send(res, 'page', { ...r, shot: undefined });
-      for (const e of crawler?.elements ?? []) send(res, 'element', { ...e, shot: undefined });
-      for (const line of logs) send(res, 'log', line);
-      send(res, 'reports', reports);
-      send(res, 'state', state());
-      clients.add(res);
-      req.on('close', () => clients.delete(res));
+      for (const r of st.crawler?.results ?? []) send(res, 'page', { ...r, shot: undefined });
+      for (const e of st.crawler?.elements ?? []) send(res, 'element', { ...e, shot: undefined });
+      for (const line of st.logs) send(res, 'log', line);
+      send(res, 'reports', st.reports);
+      send(res, 'state', state(st));
+      st.clients.add(res);
+      req.on('close', () => st.clients.delete(res));
       return;
     }
 
+    if (guest && ['/scripts', '/scripts.js', '/github', '/github.js'].includes(path)) { res.writeHead(302, { location: '/' }); return res.end(); }
     const file = files[path];
     if (!file) return json(404, { error: 'Not found' });
     const content = await readFile(new URL(`../public/${file[0]}`, import.meta.url));
     res.writeHead(200, { 'content-type': file[1] });
     res.end(content);
+    });
   } catch (e) {
     json(400, { error: (e as Error).message.split('\n')[0] });
   }
