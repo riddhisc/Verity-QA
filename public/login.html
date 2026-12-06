@@ -12,38 +12,57 @@
     .card .brand { margin-bottom: 24px; }
     .card h1 { font-size: 24px; letter-spacing: -.02em; }
     .card p { margin-top: 6px; }
-    form { display: grid; gap: 14px; margin-top: 24px; }
-    label { display: grid; gap: 6px; font-weight: 550; }
-    #message { min-height: 20px; color: var(--bad); }
-    form button.primary { padding: 10px 14px; }
     #providers { display: grid; gap: 10px; margin-top: 24px; }
+    a.button { display: block; padding: 10px 14px; text-align: center; border-radius: 6px; text-decoration: none; font-weight: 550; background: var(--surface); color: var(--ink); border: 1px solid #bcc6cf; }
+    a.button:hover { border-color: var(--muted); }
+    .divider { display: flex; align-items: center; gap: 12px; margin-top: 20px; color: var(--muted); }
+    .divider::before, .divider::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+    form { display: grid; gap: 14px; margin-top: 20px; }
+    label { display: grid; gap: 6px; font-weight: 550; }
+    label.inline { display: flex; align-items: center; gap: 8px; font-weight: 400; }
+    .error { min-height: 20px; color: var(--bad); }
+    .notice { margin-top: 16px; padding: 10px 12px; border-radius: 6px; background: var(--good-soft); color: var(--good); }
+    form button.primary { padding: 10px 14px; }
+    button.link { border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline; font-weight: 550; }
+    .row { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
+    details { margin-top: 20px; }
+    summary { cursor: pointer; color: var(--muted); }
     #terms { margin-top: 20px; }
-    a.button { display: block; padding: 10px 14px; text-align: center; border-radius: 6px; text-decoration: none; font-weight: 550; }
-    a.button { background: var(--accent); color: #fff; }
-    a.button:hover { background: var(--accent-dark); }
-    a.button[hidden] { display: none; }
-    #or { margin-top: 20px; }
-    #or + form { margin-top: 10px; }
   </style>
 </head>
 <body>
   <main class="login">
     <section class="card">
       <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Zm-1.2 14.2-3.5-3.5 1.4-1.4 2.1 2.1 4.6-4.6 1.4 1.4-6 6Z"/></svg><strong>Verity-QA</strong></div>
-      <h1>Sign in to Verity-QA</h1>
+      <h1 id="title">Sign in</h1>
       <p class="hint" id="intro"></p>
+      <p class="notice" id="notice" role="status" hidden></p>
       <div id="providers">
         <a id="google" class="button" href="/auth/google" hidden>Continue with Google</a>
         <a id="github" class="button" href="/auth/github" hidden>Continue with GitHub</a>
       </div>
-      <p id="or" class="hint" hidden>Or use the access password from the owner</p>
-      <p id="terms" class="hint" hidden>Only test websites you own or have permission to test. Guest accounts use safe mode, up to 15 pages, and a few tests a day.</p>
-      <form id="form" hidden>
-        <label>Access password <input id="password" type="password" autocomplete="current-password" required></label>
-        <label class="inline" style="font-weight:400"><input id="show" type="checkbox"> Show password</label>
-        <button class="primary" type="submit">Sign in</button>
-        <p id="message" role="alert"></p>
+      <p id="divider" class="divider hint" hidden>or use your email</p>
+      <form id="emailForm" hidden>
+        <label>Email <input id="email" type="email" autocomplete="email" required></label>
+        <label id="passwordRow">Password <input id="epassword" type="password" autocomplete="current-password" minlength="8" maxlength="72"></label>
+        <label class="inline" id="showRow"><input id="eshow" type="checkbox"> Show password</label>
+        <button class="primary" id="submit" type="submit">Sign in</button>
+        <p class="error" id="emessage" role="alert"></p>
       </form>
+      <div class="row" id="links" hidden>
+        <span class="hint"><span id="switchText">New here?</span> <button type="button" class="link" id="switch">Create an account</button></span>
+        <button type="button" class="link" id="forgot">Forgot password?</button>
+      </div>
+      <details id="owner" hidden>
+        <summary>Sign in with the owner password</summary>
+        <form id="form">
+          <label>Owner password <input id="password" type="password" autocomplete="current-password" required></label>
+          <label class="inline"><input id="show" type="checkbox"> Show password</label>
+          <button class="primary" type="submit">Sign in</button>
+          <p class="error" id="message" role="alert"></p>
+        </form>
+      </details>
+      <p id="terms" class="hint" hidden>Only test websites you own or have permission to test. Guest accounts use safe mode, up to 15 pages, and a few tests a day.</p>
     </section>
   </main>
   <script src="/login.js"></script>

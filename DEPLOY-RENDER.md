@@ -21,6 +21,17 @@ There are two kinds of account:
   2 screen sizes, 10 tests a day, 5 minutes per test, two tests at once on the whole server.
   No recording, AI, GitHub workflows or saved site sign-ins.
 
+### Email and password (Supabase)
+1. Create a free project at https://supabase.com.
+2. Authentication > Sign In / Providers: make sure **Email** is on and **Confirm email** is on.
+3. Authentication > URL Configuration:
+   - Site URL: `https://YOUR-NAME.onrender.com`
+   - Redirect URLs: add `https://YOUR-NAME.onrender.com/**`
+4. Project Settings > API Keys: copy the **Project URL** and the **publishable key** (never the secret key).
+5. In Render set `SUPABASE_URL` and `SUPABASE_KEY` (the publishable key).
+People can then create an account, confirm their email, sign in, and use "Forgot password". Supabase's built-in email sending is limited to a few emails an hour;
+for many users, add your own email provider under Authentication > Emails > SMTP Settings.
+
 ### Google (https://console.cloud.google.com)
 1. Create a project > APIs and services > OAuth consent screen. User type **External**. Fill in the app name and your email.
    Under Audience, press **Publish app** so that anyone (not only 100 test users) can sign in. Basic email sign-in needs no review.
@@ -35,9 +46,10 @@ Callback URL: `https://YOUR-NAME.onrender.com/auth/github/callback`. Generate a 
 ### Render environment variables
 | Name | Meaning |
 |---|---|
+| `SUPABASE_URL`, `SUPABASE_KEY` | Email and password accounts (optional) |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in (optional) |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub sign-in (optional) |
-| `OWNER_EMAILS` | Google emails that are owners, comma separated |
+| `OWNER_EMAILS` | Confirmed emails (Google or email accounts) that are owners, comma separated |
 | `ALLOWED_GITHUB_USERS` | GitHub user names that are owners, comma separated |
 | `OPEN_SIGNUP` | `1` lets anyone else sign in as a guest. Leave out to allow owners only |
 | `APP_PASSWORD` | Optional owner password (12+ characters) |

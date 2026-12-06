@@ -30,6 +30,10 @@ const OWNER_GITHUB = list(process.env.ALLOWED_GITHUB_USERS);
 const G_ID = process.env.GOOGLE_CLIENT_ID ?? '';
 const G_SECRET = process.env.GOOGLE_CLIENT_SECRET ?? '';
 const OWNER_EMAILS = list(process.env.OWNER_EMAILS);
+// Email and password accounts are handled by Supabase Auth (sign-up, confirmation emails, password reset).
+const SB_URL = (process.env.SUPABASE_URL ?? '').trim().replace(/\/+$/, '');
+const SB_KEY = (process.env.SUPABASE_KEY ?? '').trim(); // the publishable key, which is safe to share
+const EMAIL_LOGIN = SB_URL !== '' && SB_KEY !== '';
 const GITHUB_LOGIN = GH_ID !== '' && GH_SECRET !== '';
 const GOOGLE_LOGIN = G_ID !== '' && G_SECRET !== '';
 // The next five are changed only by tests.
@@ -38,7 +42,7 @@ const API_BASE = process.env.SITETESTER_GITHUB_API_BASE || 'https://api.github.c
 const GOOGLE_AUTH = process.env.SITETESTER_GOOGLE_AUTH || 'https://accounts.google.com/o/oauth2/v2/auth';
 const GOOGLE_TOKEN = process.env.SITETESTER_GOOGLE_TOKEN || 'https://oauth2.googleapis.com/token';
 const GOOGLE_INFO = process.env.SITETESTER_GOOGLE_INFO || 'https://openidconnect.googleapis.com/v1/userinfo';
-const AUTH_ON = PASSWORD !== '' || GITHUB_LOGIN || GOOGLE_LOGIN;
+const AUTH_ON = PASSWORD !== '' || GITHUB_LOGIN || GOOGLE_LOGIN || EMAIL_LOGIN;
 const exposed = PUBLIC_HOST !== '' || HOST !== '127.0.0.1';
 const stop = (message: string): never => { console.error(message); process.exit(1); };
 if ((GH_ID !== '') !== (GH_SECRET !== '')) stop('GitHub sign-in needs both GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET.');
@@ -46,8 +50,11 @@ if ((G_ID !== '') !== (G_SECRET !== '')) stop('Google sign-in needs both GOOGLE_
 if (GITHUB_LOGIN && !OPEN_SIGNUP && !OWNER_GITHUB.length) stop('GitHub sign-in needs ALLOWED_GITHUB_USERS (owners) or OPEN_SIGNUP=1.');
 if (GOOGLE_LOGIN && !OPEN_SIGNUP && !OWNER_EMAILS.length) stop('Google sign-in needs OWNER_EMAILS (owners) or OPEN_SIGNUP=1.');
 if (OWNER_GITHUB.length && !GITHUB_LOGIN) stop('ALLOWED_GITHUB_USERS needs GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET.');
-if (OWNER_EMAILS.length && !GOOGLE_LOGIN) stop('OWNER_EMAILS needs GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.');
-if (OPEN_SIGNUP && !GITHUB_LOGIN && !GOOGLE_LOGIN) stop('OPEN_SIGNUP=1 needs Google or GitHub sign-in to be set up.');
+if (OWNER_EMAILS.length && !GOOGLE_LOGIN && !EMAIL_LOGIN) stop('OWNER_EMAILS needs Google sign-in or SUPABASE_URL and SUPABASE_KEY.');
+if ((SB_URL !== '') !== (SB_KEY !== '')) stop('Email sign-in needs both SUPABASE_URL and SUPABASE_KEY.');
+if (EMAIL_LOGIN && !/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(SB_URL) && !/^http:\/\/127\.0\.0\.1:\d+$/.test(SB_URL)) stop('SUPABASE_URL should look like https://your-project.supabase.co');
+if (EMAIL_LOGIN && !OPEN_SIGNUP && !OWNER_EMAILS.length) stop('Email sign-in needs OWNER_EMAILS (owners) or OPEN_SIGNUP=1.');
+if (OPEN_SIGNUP && !GITHUB_LOGIN && !GOOGLE_LOGIN && !EMAIL_LOGIN) stop('OPEN_SIGNUP=1 needs Google, GitHub or email sign-in to be set up.');
 if (PASSWORD !== '' && PASSWORD.length < 12) stop('APP_PASSWORD must have at least 12 characters.');
 if (exposed && !AUTH_ON) stop('Set up sign-in (Google, GitHub, or APP_PASSWORD with 12+ characters) before making SiteTester reachable from other computers.');
 
@@ -59,7 +66,9 @@ const OWNER: Account = { key: 'owner', label: 'owner', owner: true };
 const dirOf = (a: Account) => a.key === 'owner' ? store.DATA : join(store.DATA, 'users', a.key);
 
 const SESSION_DAYS = 7;
-const sessionKey = createHash('sha256').update(`verity-qa-session:${PASSWORD}:${GH_SECRET}:${G_SECRET}`).digest();
+// Email-only setups have no private secret of their own, so sessions use a random one (people sign in again after a restart).
+const SESSION_SECRET = process.env.SESSION_SECRET || (PASSWORD || GH_SECRET || G_SECRET ? '' : randomBytes(32).toString('hex'));
+const sessionKey = createHash('sha256').update(`verity-qa-session:${PASSWORD}:${GH_SECRET}:${G_SECRET}:${SESSION_SECRET}`).digest();
 const sign = (text: string) => createHmac('sha256', sessionKey).update(text).digest('hex');
 /** The session cookie says who signed in and until when; it cannot be forged without the server's secrets. */
 const makeSession = (a: Account) => {
@@ -73,7 +82,7 @@ function accountOf(value: string): Account | null {
   if (!payload || good.length !== given.length || !timingSafeEqual(good, given)) return null;
   try {
     const s = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    if (!(s.e > Date.now()) || !/^(owner|(google|github)-[a-z0-9_-]{1,64})$/.test(s.k)) return null;
+    if (!(s.e > Date.now()) || !/^(owner|(google|github|supabase)-[a-z0-9_-]{1,64})$/.test(s.k)) return null;
     return { key: s.k, label: String(s.l).slice(0, 120), owner: s.o === true };
   } catch { return null; }
 }
@@ -123,6 +132,40 @@ async function googleAccount(code: string, redirect: string): Promise<Account | 
   const email = String(me.email ?? '').toLowerCase();
   if (!/^\d{5,30}$/.test(String(me.sub)) || me.email_verified !== true || !/^[^\s<>"'&]+@[^\s<>"'&]+$/.test(email)) return null;
   return { key: `google-${me.sub}`, label: email, owner: OWNER_EMAILS.includes(email) };
+}
+
+async function supabase(path: string, method: string, body?: unknown, token?: string) {
+  const r = await fetch(`${SB_URL}/auth/v1${path}`, {
+    method, signal: AbortSignal.timeout(15_000),
+    headers: { apikey: SB_KEY, 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return { ok: r.ok, status: r.status, data: await r.json().catch(() => ({})) as any };
+}
+function friendly(data: any): string {
+  const messages: Record<string, string> = {
+    invalid_credentials: 'Wrong email or password.',
+    email_not_confirmed: 'Confirm your email first. Open the link we sent you, then sign in.',
+    weak_password: String(data?.msg ?? 'Choose a stronger password with at least 8 characters.'),
+    over_email_send_rate_limit: 'Too many emails sent. Wait a few minutes and try again.',
+    over_request_rate_limit: 'Too many attempts. Wait a few minutes and try again.',
+    email_address_invalid: 'That email address is not accepted.',
+    signup_disabled: 'Sign-ups are turned off.',
+    same_password: 'Choose a password you have not used before.',
+    bad_jwt: 'This reset link has expired. Request a new one.',
+    session_expired: 'This reset link has expired. Request a new one.',
+  };
+  return messages[String(data?.error_code ?? data?.code ?? '')] ?? 'Something went wrong. Please try again.';
+}
+// At most 20 sign-in, sign-up or reset requests per 10 minutes from one address.
+const tries = new Map<string, number[]>();
+function allowTry(ip: string): boolean {
+  const now = Date.now();
+  const recent = (tries.get(ip) ?? []).filter(t => now - t < 600_000);
+  if (tries.size > 5000) tries.clear();
+  if (recent.length >= 20) { tries.set(ip, recent); return false; }
+  tries.set(ip, [...recent, now]);
+  return true;
 }
 
 const PROVIDERS: Record<string, { on: boolean; id: string; authorize: string; scope: string }> = {
@@ -302,7 +345,52 @@ createServer(async (req, res) => {
       res.setHeader('set-cookie', `vqa_session=${makeSession(OWNER)}; Max-Age=${SESSION_DAYS * 86400}; Path=/; HttpOnly; SameSite=Lax${secure}`);
       return json(200, {});
     }
-    if (AUTH_ON && path === '/auth/options') return json(200, { github: GITHUB_LOGIN, google: GOOGLE_LOGIN, password: PASSWORD !== '', open: OPEN_SIGNUP });
+    if (AUTH_ON && path === '/auth/options') return json(200, { github: GITHUB_LOGIN, google: GOOGLE_LOGIN, email: EMAIL_LOGIN, password: PASSWORD !== '', open: OPEN_SIGNUP });
+    if (EMAIL_LOGIN && req.method === 'POST' && path.startsWith('/api/auth/')) {
+      if (req.headers.origin && req.headers.origin !== origin) return json(403, { error: 'Forbidden' });
+      const ip = String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '').split(',')[0].trim();
+      if (!allowTry(ip)) return json(429, { error: 'Too many attempts. Wait a few minutes and try again.' });
+      const input = await body(req);
+      const email = String(input.email ?? '').trim().toLowerCase();
+      const password = String(input.password ?? '');
+      const goodEmail = email.length <= 254 && /^[^\s@<>"']{1,64}@[^\s@<>"']{1,190}$/.test(email);
+      const goodPassword = password.length >= 8 && password.length <= 72;
+      if (path === '/api/auth/signup') {
+        if (!goodEmail) return json(400, { error: 'Enter a valid email address.' });
+        if (!goodPassword) return json(400, { error: 'Choose a password with 8 to 72 characters.' });
+        const r = await supabase(`/signup?redirect_to=${encodeURIComponent(`${origin}/login?confirmed=1`)}`, 'POST', { email, password });
+        if (!r.ok) return json(r.status === 429 ? 429 : 400, { error: friendly(r.data) });
+        return json(200, { message: 'Account created. We sent a confirmation link to your email. Open it, then sign in.' });
+      }
+      if (path === '/api/auth/login') {
+        if (!goodEmail || password === '') return json(400, { error: 'Enter your email and password.' });
+        const r = await supabase('/token?grant_type=password', 'POST', { email, password });
+        if (!r.ok) return json(r.status === 429 ? 429 : 401, { error: friendly(r.data) });
+        const user = r.data.user ?? {};
+        const confirmed = String(user.email ?? '').toLowerCase();
+        if (!/^[0-9a-f-]{36}$/.test(String(user.id)) || !user.email_confirmed_at || !confirmed) return json(401, { error: friendly({ error_code: 'email_not_confirmed' }) });
+        const account: Account = { key: `supabase-${user.id}`, label: confirmed, owner: OWNER_EMAILS.includes(confirmed) };
+        if (!account.owner && !OPEN_SIGNUP) return json(403, { error: 'This account does not have access. Ask the owner to add it.' });
+        res.setHeader('set-cookie', `vqa_session=${makeSession(account)}; Max-Age=${SESSION_DAYS * 86400}; Path=/; HttpOnly; SameSite=Lax${secure}`);
+        return json(200, {});
+      }
+      if (path === '/api/auth/forgot') {
+        if (!goodEmail) return json(400, { error: 'Enter a valid email address.' });
+        const r = await supabase(`/recover?redirect_to=${encodeURIComponent(`${origin}/reset`)}`, 'POST', { email });
+        if (!r.ok && ['over_email_send_rate_limit', 'over_request_rate_limit'].includes(r.data?.error_code)) return json(429, { error: friendly(r.data) });
+        // The same answer whether or not the email has an account, so nobody can use this to find out who is registered.
+        return json(200, { message: 'If that email has an account, a reset link is on its way. It can take a minute.' });
+      }
+      if (path === '/api/auth/reset') {
+        const token = String(input.token ?? '');
+        if (!/^[\w.-]{20,4000}$/.test(token)) return json(400, { error: 'This reset link is incomplete. Request a new one.' });
+        if (!goodPassword) return json(400, { error: 'Choose a password with 8 to 72 characters.' });
+        const r = await supabase('/user', 'PUT', { password }, token);
+        if (!r.ok) return json(400, { error: r.status === 401 || r.status === 403 ? 'This reset link has expired. Request a new one.' : friendly(r.data) });
+        return json(200, { message: 'Password changed. You can sign in now.' });
+      }
+      return json(404, { error: 'Not found' });
+    }
     const oauth = path.match(/^\/auth\/(github|google)(\/callback)?$/);
     if (oauth && PROVIDERS[oauth[1]].on) {
       const name = oauth[1], provider = PROVIDERS[name];
@@ -336,8 +424,13 @@ createServer(async (req, res) => {
       });
       return res.end();
     }
-    if (AUTH_ON && (path === '/login' || path === '/login.js' || path === '/style.css')) {
-      const page = path === '/login' ? ['login.html', 'text/html; charset=utf-8'] : files[path] ?? ['login.js', 'text/javascript; charset=utf-8'];
+    const open: Record<string, [string, string]> = {
+      '/login': ['login.html', 'text/html; charset=utf-8'], '/login.js': ['login.js', 'text/javascript; charset=utf-8'],
+      '/reset': ['reset.html', 'text/html; charset=utf-8'], '/reset.js': ['reset.js', 'text/javascript; charset=utf-8'],
+      '/style.css': files['/style.css'],
+    };
+    if (AUTH_ON && open[path]) {
+      const page = open[path];
       res.writeHead(200, { 'content-type': page[1] });
       return res.end(await readFile(new URL(`../public/${page[0]}`, import.meta.url)));
     }

@@ -8,7 +8,7 @@
     "start": "tsx src/server.ts",
     "demo": "node demo/site.mjs",
     "cli": "tsx src/cli.ts",
-    "test": "tsx test/e2e.ts && tsx test/scripts.ts && tsx test/features.ts && tsx test/deploy.ts && tsx test/signin.ts && tsx test/accounts.ts",
+    "test": "tsx test/e2e.ts && tsx test/scripts.ts && tsx test/features.ts && tsx test/deploy.ts && tsx test/signin.ts && tsx test/accounts.ts && tsx test/email.ts",
     "setup": "playwright install chromium"
   },
   "dependencies": { "playwright": "1.63.0", "tsx": "4.23.12" }

@@ -33,7 +33,7 @@ const call = (path: string, headers: Record<string, string> = {}, method = 'GET'
   });
 const jar = (r: { cookies: string[] }) => r.cookies.map(c => c.split(';')[0]).filter(c => !c.endsWith('=')).join('; ');
 try {
-  assert.deepEqual(JSON.parse((await call('/auth/options')).text), { github: true, google: false, password: false, open: false });
+  assert.deepEqual(JSON.parse((await call('/auth/options')).text), { github: true, google: false, email: false, password: false, open: false });
   assert.equal((await call('/')).code, 302);
   assert.equal((await call('/api/login', { 'content-type': 'application/json' }, 'POST', '{"password":"x"}')).code, 401);
   assert.equal((await call('/', { authorization: 'Basic ' + Buffer.from('a:').toString('base64') })).code, 302, 'empty password must not work');

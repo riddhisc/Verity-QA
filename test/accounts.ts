@@ -67,7 +67,7 @@ const json = { 'content-type': 'application/json' };
 const post = (path: string, cookie: string, body: object) => call(path, { cookie, ...json }, 'POST', JSON.stringify(body));
 const get = (path: string, cookie: string) => call(path, { cookie });
 try {
-  assert.deepEqual(JSON.parse((await call('/auth/options')).text), { github: true, google: true, password: false, open: true });
+  assert.deepEqual(JSON.parse((await call('/auth/options')).text), { github: true, google: true, email: false, password: false, open: true });
   const google = await call('/auth/google');
   const target = new URL(google.location);
   assert.equal(target.origin + target.pathname, 'http://127.0.0.1:4556/google/auth');
