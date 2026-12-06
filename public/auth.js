@@ -14,10 +14,10 @@ fetch('/api/session').then(r => r.json()).then(s => {
     document.querySelectorAll('a[href="/scripts"]').forEach(a => {
       const tab = document.createElement('span');
       tab.className = 'locked';
-      tab.title = 'Only the owner of this Verity-QA site can use this';
+      tab.title = 'Only the admin of this Verity-QA site can use this';
       tab.textContent = a.textContent + ' ';
       const tag = document.createElement('small');
-      tag.textContent = 'Owner only';
+      tag.textContent = 'Admin';
       tab.append(tag);
       a.replaceWith(tab);
     });

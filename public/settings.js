@@ -160,7 +160,7 @@ $('filter').onchange = drawHistory;
 function drawAccount() {
   const owner = session.role === 'owner';
   $('who').textContent = session.passwordProtected ? `Signed in as ${session.user}` : 'Running on your own computer. No sign-in is needed.';
-  $('kind').textContent = owner ? 'Owner account: every feature is available.' : 'Guest account. These limits keep the shared server fair for everyone:';
+  $('kind').textContent = owner ? 'Admin account: every feature is available.' : 'Guest account. These limits keep the shared server fair for everyone:';
   $('limits').hidden = owner || !session.limits;
   if (!owner && session.limits) {
     const l = session.limits;

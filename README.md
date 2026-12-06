@@ -1,4 +1,4 @@
-# SiteTester
+# Verity-QA
 
 Opens your website in a real browser, visits its pages, tries its buttons and forms while you watch, and reports what failed.
 Runs only on your computer. No paid services or API keys.
