@@ -43,7 +43,8 @@
       <details id="options" class="options" open>
         <summary>Test settings</summary>
         <div class="panels">
-          <section class="panel">
+          <div class="col">
+            <section class="panel">
             <h2>What to check</h2>
             <div class="choices">
               <fieldset class="segmented">
@@ -61,15 +62,8 @@
             <label class="inline"><input id="testElements" type="checkbox" checked> Test buttons and forms</label>
             <p id="modeHelp" class="hint"></p>
           </section>
-
-          <section class="panel">
-            <h2>About this site</h2>
-            <label class="field">Description <textarea id="description" rows="2" maxlength="1000" placeholder="Online shop. Visitors browse, add to the cart and check out."></textarea></label>
-            <label class="field">Important pages, one per line <textarea id="focusPages" rows="2" placeholder="/checkout&#10;/pricing"></textarea></label>
-            <p class="hint">Important pages are tested first and with up to three times as many controls, even when the page limit is reached. The description is printed in the report.</p>
-          </section>
-
-          <section class="panel">
+            
+            <section class="panel">
             <h2>Project</h2>
             <p class="hint">A project saves this site's settings. Run it again later and Verity-QA shows what was fixed and what broke since the last run.</p>
             <label class="field">Open a saved project <select id="project"><option value="">None (one-off test)</option></select></label>
@@ -80,8 +74,15 @@
             </div>
             <p class="hint">Rename, delete and review past results in <a href="/settings">Settings</a>.</p>
           </section>
-
-          <section class="panel">
+          </div>
+          <div class="col">
+            <section class="panel">
+            <h2>About this site</h2>
+            <label class="field">Description <textarea id="description" rows="2" maxlength="1000" placeholder="Online shop. Visitors browse, add to the cart and check out."></textarea></label>
+            <label class="field">Important pages, one per line <textarea id="focusPages" rows="2" placeholder="/checkout&#10;/pricing"></textarea></label>
+            <p class="hint">Important pages are tested first and with up to three times as many controls, even when the page limit is reached. The description is printed in the report.</p>
+          </section>
+            <section class="panel">
             <h2>Limits</h2>
             <div class="trio">
               <label class="field">Pages <input id="maxPages" type="number" value="50" min="1" max="500"></label>
@@ -90,13 +91,13 @@
             </div>
             <p class="hint">Pages is how many pages to test, link depth is how many clicks away from the first page to go.</p>
           </section>
-
-          <details class="panel wide">
+            <details class="panel">
             <summary>Leave things out, and set expected results</summary>
             <label class="field">Page paths to skip, one per line <textarea id="ignorePaths" rows="3" placeholder="/admin"></textarea></label>
             <label class="field">Elements to skip (CSS selectors), one per line <textarea id="ignoreSelectors" rows="3" placeholder=".chat-widget"></textarea></label>
             <label class="field">Expected results, in JSON format (see the README) <textarea id="expectations" rows="5" spellcheck="false" placeholder='[{"path": "/shop", "click": "#add", "expect": {"selector": "#count", "increases": true}}]'></textarea></label>
           </details>
+          </div>
         </div>
       </details>
 
