@@ -12,3 +12,19 @@ The machine may be too small for Chromium; if tests crash, that is the likely ca
 4. Deploy. Open the `https://....onrender.com` address, type any user name and your password.
 
 Never share the address without the password set. Sign-in window and recording do not work on a server.
+
+## Sign in with GitHub (each person uses their own account)
+Instead of sharing one password, let people sign in with GitHub. Only the GitHub user names you list can get in.
+
+1. On GitHub: Settings > Developer settings > OAuth Apps > New OAuth App.
+   - Homepage URL: `https://YOUR-NAME.onrender.com`
+   - Authorization callback URL: `https://YOUR-NAME.onrender.com/auth/github/callback`
+   Register it, then **Generate a new client secret**.
+2. On Render > Environment, add:
+   - `GITHUB_CLIENT_ID` = the Client ID
+   - `GITHUB_CLIENT_SECRET` = the client secret
+   - `ALLOWED_GITHUB_USERS` = comma-separated GitHub user names, for example `riddhisc,friend-name`
+3. Save. Render redeploys. The sign-in page then shows **Continue with GitHub**.
+To add or remove a person, edit `ALLOWED_GITHUB_USERS`. `APP_PASSWORD` is optional; leave it out to allow GitHub only.
+
+Everyone allowed sees the same projects and results, and only one test runs at a time.

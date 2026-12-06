@@ -1,3 +1,12 @@
+fetch('/auth/options').then(r => r.json()).then(o => {
+  document.getElementById('github').hidden = !o.github;
+  document.getElementById('form').hidden = !o.password;
+  document.getElementById('or').hidden = !(o.github && o.password);
+  document.getElementById('intro').textContent = o.github
+    ? 'Sign in with your GitHub account. Only people the owner has added can get in.'
+    : 'Enter the access password the owner gave you.';
+  if (o.password && !o.github) document.getElementById('password').focus();
+});
 const form = document.getElementById('form');
 const message = document.getElementById('message');
 const password = document.getElementById('password');

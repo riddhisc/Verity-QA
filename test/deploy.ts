@@ -42,7 +42,7 @@ try {
   assert.equal(evil.code, 403);
   const ok = await call('/api/login', { ...host, ...json, origin: 'https://qa.example.org' }, 'POST', JSON.stringify({ password }));
   assert.equal(ok.code, 200);
-  assert.match(ok.cookie, /HttpOnly/); assert.match(ok.cookie, /Secure/); assert.match(ok.cookie, /SameSite=Strict/);
+  assert.match(ok.cookie, /HttpOnly/); assert.match(ok.cookie, /Secure/); assert.match(ok.cookie, /SameSite=Lax/);
   const session = { ...host, cookie: ok.cookie.split(';')[0] };
   assert.equal((await call('/', session)).code, 200);
   assert.equal((await call('/api/session', session)).code, 200);
