@@ -14,17 +14,32 @@
 </header>
 
   <main>
-    <div class="intro">
-      <h1>Find what’s broken before your visitors do</h1>
-      <p>Enter a website address and watch each page, button and form being checked.</p>
-    </div>
-
     <form id="form" class="launch">
-      <div class="address">
-        <input id="url" type="url" required placeholder="https://your-site.com" aria-label="Website address">
-        <button id="start" class="primary">Start test</button>
+      <div class="hero">
+        <div class="hero-main">
+        <div class="intro">
+          <h1>Find what’s broken before your visitors do</h1>
+          <p>Enter a website address. Verity-QA opens every page, clicks the buttons, tries the forms and shows you what fails, live.</p>
+        </div>
+        <div class="address">
+          <input id="url" type="url" required placeholder="https://your-site.com" aria-label="Website address">
+          <button id="start" class="primary">Start test</button>
+        </div>
+        <p class="assure">Safe mode never submits a form or sends data. Public websites only on guest accounts.</p>
+        </div>
+        <div class="sample" aria-hidden="true">
+          <div class="chrome"><span>your-site.com/checkout</span></div>
+          <ul>
+            <li><span class="path">/pricing</span><span class="badge ok">Passed</span></li>
+            <li><span class="path">/checkout</span><span class="badge problem">Problem</span><small>“Place order” button does nothing</small></li>
+            <li><span class="path">/contact</span><span class="badge attention">To review</span><small>Form has no confirmation message</small></li>
+            <li><span class="path">/about</span><span class="badge ok">Passed</span></li>
+          </ul>
+          <p>Example of a result</p>
+        </div>
       </div>
 
+      <div class="launch-body">
       <details id="options" class="options" open>
         <summary>Test settings</summary>
         <div class="panels">
@@ -84,6 +99,18 @@
           </details>
         </div>
       </details>
+
+      <aside class="covers" aria-label="What a test covers">
+        <h2>What a test covers</h2>
+        <ul>
+          <li><b>Pages</b><span>Every page reachable from your start page: broken links, error pages and console errors.</span></li>
+          <li><b>Buttons and forms</b><span>Clicked and filled in as a visitor would, then checked for what happened.</span></li>
+          <li><b>Speed</b><span>Slow pages are flagged so you know where visitors wait.</span></li>
+          <li><b>Screens</b><span>Desktop, tablet and mobile, one after the other.</span></li>
+          <li><b>Report</b><span>A shareable report, plus what was fixed and what broke since the last run.</span></li>
+        </ul>
+      </aside>
+      </div>
     </form>
 
     <p id="message" class="notice" role="alert"></p>
