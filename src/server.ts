@@ -12,9 +12,11 @@ import { toHtml, type Run } from './report.ts';
 import { VIEWPORTS, type Speed, type ViewportName } from './types.ts';
 
 const PORT = Number(process.env.PORT ?? 3000);
-const HOST = process.env.HOST || '127.0.0.1';
+const onRender = process.env.RENDER === 'true' || !!process.env.RENDER_EXTERNAL_HOSTNAME; // set automatically by Render
+const renderHost = process.env.RENDER_EXTERNAL_HOSTNAME || (process.env.RENDER_EXTERNAL_URL ? new URL(process.env.RENDER_EXTERNAL_URL).host : '');
+const HOST = process.env.HOST || (onRender ? '0.0.0.0' : '127.0.0.1');
 // Set both to put the tool on a server behind HTTPS. See DEPLOY.md.
-const PUBLIC_HOST = (process.env.PUBLIC_HOST ?? '').trim().toLowerCase();
+const PUBLIC_HOST = (process.env.PUBLIC_HOST || renderHost).trim().toLowerCase();
 const PASSWORD = process.env.APP_PASSWORD ?? '';
 if ((PUBLIC_HOST || PASSWORD || HOST !== '127.0.0.1') && PASSWORD.length < 12) {
   console.error('Set APP_PASSWORD (at least 12 characters) before making SiteTester reachable from other computers.');

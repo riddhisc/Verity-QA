@@ -147,7 +147,7 @@ export class Crawler {
   async launch(): Promise<URL | null> {
     const start = normalise(this.opts.url, this.opts.url);
     if (!start) throw new Error('Enter a full http:// or https:// address');
-    this.browser = await chromium.launch();
+    this.browser = await chromium.launch({ args: process.env.SITETESTER_NO_SANDBOX === '1' ? ['--no-sandbox'] : [] });
       if (this.stopped) return null;
       const context = await this.browser.newContext({
         ...VIEWPORTS[this.opts.viewport], storageState: this.opts.storageState,

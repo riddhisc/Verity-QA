@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: verity-qa
+    runtime: docker
+    plan: free
+    envVars:
+      - key: APP_PASSWORD
+        sync: false
+      - key: SITETESTER_NO_SANDBOX
+        value: "1"

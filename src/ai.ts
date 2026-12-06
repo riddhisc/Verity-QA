@@ -21,7 +21,7 @@ export interface Control { page: string; selector: string; label: string; kind: 
 
 /** Reads the real buttons, fields and headings from the start page and a few pages it links to. Only visits, never clicks. */
 export async function readSite(url: string, storageState?: string): Promise<Control[]> {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ args: process.env.SITETESTER_NO_SANDBOX === '1' ? ['--no-sandbox'] : [] });
   try {
     const context = await browser.newContext({ storageState, serviceWorkers: 'block' });
     await context.route('**/*', r => ['GET', 'HEAD', 'OPTIONS'].includes(r.request().method()) ? r.fallback() : r.abort());
