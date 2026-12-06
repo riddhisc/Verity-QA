@@ -29,6 +29,11 @@ const fake = createServer((req, res) => {
       return reply(200, { access_token: `tok-${u.id}`, user: { id: u.id, email: body.email, email_confirmed_at: '2026-01-01T00:00:00Z' } });
     }
     if (url.pathname === '/auth/v1/recover') { resetsSent.push(body.email); return reply(200, {}); }
+    if (url.pathname === '/auth/v1/user' && req.method === 'GET') {
+      const id = String(req.headers.authorization).replace('Bearer tok-', '');
+      const u = [...users.entries()].find(([, x]) => x.id === id);
+      return u ? reply(200, { id: u[1].id, email: u[0], email_confirmed_at: u[1].confirmed ? '2026-01-01T00:00:00Z' : null }) : reply(401, { error_code: 'bad_jwt' });
+    }
     if (url.pathname === '/auth/v1/user' && req.method === 'PUT') {
       const id = String(req.headers.authorization).replace('Bearer tok-', '');
       const u = [...users.values()].find(x => x.id === id);
@@ -44,7 +49,7 @@ await new Promise<void>(done => fake.listen(4557, '127.0.0.1', done));
 const port = 3463;
 const server = spawn(process.execPath, [...process.execArgv, 'src/server.ts'], { env: { ...process.env, PORT: String(port),
   SITETESTER_DATA: mkdtempSync(join(tmpdir(), 'vqa-email-')), PUBLIC_HOST: 'qa.example.org', OPEN_SIGNUP: '1', OWNER_EMAILS: 'Boss@Example.com',
-  SUPABASE_URL: 'http://127.0.0.1:4557', SUPABASE_KEY: KEY } });
+  SUPABASE_URL: 'http://127.0.0.1:4557', SUPABASE_KEY: KEY, SITETESTER_AUTH_TRIES: '60' } });
 await new Promise((done, fail) => { server.stdout.once('data', done); server.once('exit', fail); });
 type Reply = { code: number; cookies: string[]; location: string; text: string };
 const call = (path: string, headers: Record<string, string> = {}, method = 'GET', payload?: string) =>
@@ -87,6 +92,18 @@ try {
   assert.equal(me.user, 'ann@example.com'); assert.equal(me.role, 'guest');
   assert.equal((await call('/', { cookie: ann })).code, 200);
 
+  // The confirmation link signs the person straight in.
+  await api('signup', { email: 'dee@example.com', password: 'long-enough-pw' });
+  const dee = `tok-${users.get('dee@example.com')!.id}`;
+  assert.equal((await api('session', { token: dee })).code, 401, 'not confirmed yet');
+  users.get('dee@example.com')!.confirmed = true;
+  const viaLink = await api('session', { token: dee });
+  assert.equal(viaLink.code, 200);
+  assert.equal(JSON.parse((await call('/api/session', { cookie: cookieOf(viaLink) })).text).user, 'dee@example.com');
+  assert.equal((await api('session', { token: `tok-${'7'.repeat(30)}` })).code, 401);
+  assert.equal((await api('session', { token: 'short' })).code, 400);
+  assert.equal((await api('session', { token: dee }, { origin: 'https://evil.example.org' })).code, 403);
+
   // The owner email gets every feature. Another person gets their own empty workspace.
   await api('signup', { email: 'boss@example.com', password: 'boss-password-1' });
   users.get('boss@example.com')!.confirmed = true;
@@ -111,7 +128,7 @@ try {
 
   // Guessing is slowed down.
   let last = 0;
-  for (let i = 0; i < 25; i++) last = (await login('ann@example.com', `guess-number-${i}`)).code;
+  for (let i = 0; i < 70; i++) last = (await login('ann@example.com', `guess-number-${i}`)).code;
   assert.equal(last, 429);
   console.log('Email account checks passed');
 } finally {

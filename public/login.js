@@ -7,8 +7,17 @@ const hash = new URLSearchParams(location.hash.slice(1));
 if (hash.get('type') === 'recovery' && hash.get('access_token')) location.replace('/reset' + location.hash);
 const notice = text => { $('notice').textContent = text; $('notice').hidden = !text; };
 if (new URLSearchParams(location.search).get('confirmed') || hash.get('type') === 'signup') {
-  notice('Email confirmed. You can sign in now.');
+  const token = hash.get('type') === 'signup' ? hash.get('access_token') : '';
   history.replaceState(null, '', '/login');
+  notice('Email confirmed. You can sign in now.');
+  if (token) {
+    // The confirmation link already proved who this is, so sign in without asking again.
+    notice('Email confirmed. Signing you in…');
+    post('/api/auth/session', { token }).then(({ ok, data }) => {
+      if (ok) location.href = '/';
+      else { notice('Email confirmed. You can sign in now.'); if (data.error && !/expired|incomplete/.test(data.error)) $('emessage').textContent = data.error; }
+    }).catch(() => notice('Email confirmed. You can sign in now.'));
+  }
 }
 if (hash.get('error_description')) { $('emessage').textContent = hash.get('error_description').replace(/\+/g, ' '); history.replaceState(null, '', '/login'); }
 

@@ -157,13 +157,14 @@ function friendly(data: any): string {
   };
   return messages[String(data?.error_code ?? data?.code ?? '')] ?? 'Something went wrong. Please try again.';
 }
-// At most 20 sign-in, sign-up or reset requests per 10 minutes from one address.
+// At most 20 sign-in, sign-up or reset requests per 10 minutes from one address (a test can change the number).
+const MAX_TRIES = Math.max(1, Number(process.env.SITETESTER_AUTH_TRIES ?? 20) || 20);
 const tries = new Map<string, number[]>();
 function allowTry(ip: string): boolean {
   const now = Date.now();
   const recent = (tries.get(ip) ?? []).filter(t => now - t < 600_000);
   if (tries.size > 5000) tries.clear();
-  if (recent.length >= 20) { tries.set(ip, recent); return false; }
+  if (recent.length >= MAX_TRIES) { tries.set(ip, recent); return false; }
   tries.set(ip, [...recent, now]);
   return true;
 }
@@ -362,17 +363,28 @@ createServer(async (req, res) => {
         if (!r.ok) return json(r.status === 429 ? 429 : 400, { error: friendly(r.data) });
         return json(200, { message: 'Account created. We sent a confirmation link to your email. Open it, then sign in.' });
       }
-      if (path === '/api/auth/login') {
-        if (!goodEmail || password === '') return json(400, { error: 'Enter your email and password.' });
-        const r = await supabase('/token?grant_type=password', 'POST', { email, password });
-        if (!r.ok) return json(r.status === 429 ? 429 : 401, { error: friendly(r.data) });
-        const user = r.data.user ?? {};
-        const confirmed = String(user.email ?? '').toLowerCase();
-        if (!/^[0-9a-f-]{36}$/.test(String(user.id)) || !user.email_confirmed_at || !confirmed) return json(401, { error: friendly({ error_code: 'email_not_confirmed' }) });
+      // Signs in a person Supabase has vouched for, but only once their email is confirmed.
+      const signInUser = (user: any) => {
+        const confirmed = String(user?.email ?? '').toLowerCase();
+        if (!/^[0-9a-f-]{36}$/.test(String(user?.id)) || !user.email_confirmed_at || !confirmed) return json(401, { error: friendly({ error_code: 'email_not_confirmed' }) });
         const account: Account = { key: `supabase-${user.id}`, label: confirmed, owner: OWNER_EMAILS.includes(confirmed) };
         if (!account.owner && !OPEN_SIGNUP) return json(403, { error: 'This account does not have access. Ask the owner to add it.' });
         res.setHeader('set-cookie', `vqa_session=${makeSession(account)}; Max-Age=${SESSION_DAYS * 86400}; Path=/; HttpOnly; SameSite=Lax${secure}`);
         return json(200, {});
+      };
+      if (path === '/api/auth/login') {
+        if (!goodEmail || password === '') return json(400, { error: 'Enter your email and password.' });
+        const r = await supabase('/token?grant_type=password', 'POST', { email, password });
+        if (!r.ok) return json(r.status === 429 ? 429 : 401, { error: friendly(r.data) });
+        return signInUser(r.data.user);
+      }
+      if (path === '/api/auth/session') {
+        // The link in the confirmation email brings the person back with a code that Supabase checks here.
+        const token = String(input.token ?? '');
+        if (!/^[\w.-]{20,4000}$/.test(token)) return json(400, { error: 'This confirmation link is incomplete. Sign in with your email and password.' });
+        const r = await supabase('/user', 'GET', undefined, token);
+        if (!r.ok) return json(401, { error: 'This confirmation link has expired. Sign in with your email and password.' });
+        return signInUser(r.data);
       }
       if (path === '/api/auth/forgot') {
         if (!goodEmail) return json(400, { error: 'Enter a valid email address.' });
