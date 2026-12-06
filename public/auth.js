@@ -10,8 +10,8 @@ fetch('/api/session').then(r => r.json()).then(s => {
   }
   if (s.role === 'guest') {
     const l = s.limits;
-    // Scripts and workflows run with the owner's tools, so guests see them but cannot open them.
-    document.querySelectorAll('a[href="/scripts"], a[href="/github"]').forEach(a => {
+    // Scripts run a browser with the owner's tools, so guests see the tab but cannot open it.
+    document.querySelectorAll('a[href="/scripts"]').forEach(a => {
       const tab = document.createElement('span');
       tab.className = 'locked';
       tab.title = 'Only the owner of this Verity-QA site can use this';
@@ -68,4 +68,20 @@ fetch('/api/session').then(r => r.json()).then(s => {
   out.textContent = 'Sign out';
   out.onclick = async () => { await fetch('/api/logout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }); location.href = '/login'; };
   bar.append(out);
+}).catch(() => {});
+
+// Guests get a smaller GitHub scan.
+if (document.getElementById('maxRepos')) fetch('/api/session').then(r => r.json()).then(s => {
+  if (s.role !== 'guest') return;
+  const input = document.getElementById('maxRepos');
+  const cap = s.limits.githubMaxRepos;
+  input.max = cap;
+  input.value = Math.min(Number(input.value) || cap, cap);
+  input.addEventListener('input', () => { if (Number(input.value) > cap) input.value = cap; });
+  const forks = document.getElementById('forks');
+  if (forks) { forks.checked = false; forks.disabled = true; forks.closest('label')?.setAttribute('title', 'Not available for guest accounts'); }
+  const note = document.createElement('p');
+  note.className = 'hint';
+  note.textContent = `Guest accounts can scan up to ${cap} public repositories at a time, ${s.limits.githubDailyScans} scans a day.`;
+  input.closest('label')?.parentElement?.append(note);
 }).catch(() => {});

@@ -94,9 +94,9 @@ try {
 
   // Guests do not get owner-only features.
   assert.equal((await get('/scripts', alice)).location, '/');
-  assert.equal((await get('/github', alice)).location, '/');
+  assert.notEqual((await get('/github', alice)).location, '/');
   assert.equal(JSON.parse((await get('/api/script/models', alice)).text).length, 0);
-  assert.equal((await post('/api/github/start', alice, { input: 'x/y' })).code, 403);
+  assert.equal((await post('/api/github/start', alice, { input: 'not a target!!' })).code, 400);
   assert.equal((await post('/api/script/record/start', alice, { url: 'https://example.com' })).code, 403);
   assert.equal((await post('/api/login/start', alice, { project: 'x' })).code, 403);
   assert.equal((await get('/scripts', boss)).code, 200);

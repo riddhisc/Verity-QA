@@ -470,8 +470,15 @@ createServer(async (req, res) => {
         res.setHeader('set-cookie', `vqa_session=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax${secure}`);
         return json(200, {});
       }
-      const input = await body(req);
-      if (path.startsWith('/api/github/')) return guest ? json(403, { error: NOT_FOR_GUESTS }) : json(200, toolsOf(me.key).github.githubAction(path.slice('/api/github/'.length), input));
+      let input = await body(req);
+      if (path.startsWith('/api/github/')) {
+        const action = path.slice('/api/github/'.length);
+        if (guest && action === 'start') {
+          limits.useScan(me.key);
+          input = { ...input, includeForks: false, maxRepos: Math.min(Number(input.maxRepos) || limits.GUEST.githubMaxRepos, limits.GUEST.githubMaxRepos) };
+        }
+        return json(200, toolsOf(me.key).github.githubAction(action, input));
+      }
       if (path.startsWith('/api/script/')) return guest ? json(403, { error: NOT_FOR_GUESTS }) : json(200, await toolsOf(me.key).scripts.scriptAction(path.slice('/api/script/'.length), input));
       if (guest && path.startsWith('/api/login/')) return json(403, { error: NOT_FOR_GUESTS });
       if (path === '/api/start') {
@@ -512,7 +519,7 @@ createServer(async (req, res) => {
       return json(200, state(st));
     }
 
-    if (path === '/api/github/events') return guest ? json(403, { error: NOT_FOR_GUESTS }) : toolsOf(me.key).github.githubEvents(req, res);
+    if (path === '/api/github/events') return toolsOf(me.key).github.githubEvents(req, res);
     if (path === '/api/script/events') return guest ? json(403, { error: NOT_FOR_GUESTS }) : toolsOf(me.key).scripts.scriptEvents(req, res);
     if (path === '/api/script/models') return json(200, guest ? [] : await toolsOf(me.key).scripts.scriptModels());
     if (path === '/api/projects') {
@@ -543,7 +550,7 @@ createServer(async (req, res) => {
       return;
     }
 
-    if (guest && ['/scripts', '/scripts.js', '/github', '/github.js'].includes(path)) { res.writeHead(302, { location: '/' }); return res.end(); }
+    if (guest && ['/scripts', '/scripts.js'].includes(path)) { res.writeHead(302, { location: '/' }); return res.end(); }
     const file = files[path];
     if (!file) return json(404, { error: 'Not found' });
     const content = await readFile(new URL(`../public/${file[0]}`, import.meta.url));

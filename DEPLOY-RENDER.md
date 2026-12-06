@@ -53,7 +53,7 @@ Callback URL: `https://YOUR-NAME.onrender.com/auth/github/callback`. Generate a 
 | `ALLOWED_GITHUB_USERS` | GitHub user names that are owners, comma separated |
 | `OPEN_SIGNUP` | `1` lets anyone else sign in as a guest. Leave out to allow owners only |
 | `APP_PASSWORD` | Optional owner password (12+ characters) |
-| `SITETESTER_GUEST_DAILY_RUNS`, `SITETESTER_GUEST_MAX_PAGES`, `SITETESTER_MAX_CONCURRENT` | Optional limits |
+| `SITETESTER_GUEST_DAILY_RUNS`, `SITETESTER_GUEST_MAX_PAGES`, `SITETESTER_GUEST_GITHUB_REPOS`, `SITETESTER_GUEST_GITHUB_SCANS`, `SITETESTER_MAX_CONCURRENT` | Optional limits |
 
 Set at least one sign-in method. Guest accounts are blocked from private and internal addresses (localhost, 10.x, 192.168.x, 169.254.x, internal names).
 This is a safeguard, not a guarantee: only open the app to the public if you accept the risk of strangers using your server.

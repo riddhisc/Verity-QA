@@ -9,6 +9,8 @@ export const GUEST = {
   maxViewports: 2,
   maxMinutes: env('SITETESTER_GUEST_MAX_MINUTES', 5),
   maxProjects: 10,
+  githubMaxRepos: env('SITETESTER_GUEST_GITHUB_REPOS', 10),
+  githubDailyScans: env('SITETESTER_GUEST_GITHUB_SCANS', 5),
 };
 const MAX_CONCURRENT = env('SITETESTER_MAX_CONCURRENT', 2);
 
@@ -27,4 +29,13 @@ export function acquire(person: string, guest: boolean): () => void {
   active++;
   let done = false;
   return () => { if (!done) { done = true; active--; } };
+}
+
+const scans = new Map<string, number[]>();
+/** Counts one GitHub workflow scan against a guest's daily allowance. */
+export function useScan(person: string) {
+  const now = Date.now();
+  const recent = (scans.get(person) ?? []).filter(t => now - t < 864e5);
+  if (recent.length >= GUEST.githubDailyScans) throw new Error(`You have used your ${GUEST.githubDailyScans} GitHub scans for today. Try again tomorrow.`);
+  scans.set(person, [...recent, now]);
 }
