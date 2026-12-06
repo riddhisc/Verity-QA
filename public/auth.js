@@ -40,10 +40,22 @@ fetch('/api/session').then(r => r.json()).then(s => {
     const refresh = () => document.querySelectorAll('#maxPages, #maxDepth, #maxElements').forEach(clamp);
     refresh();
     document.getElementById('project')?.addEventListener('change', () => setTimeout(refresh, 0));
+    // Picking a screen when the limit is reached swaps out the one chosen first, so a click always does something.
     const screens = [...document.querySelectorAll('input.viewport')];
+    const order = screens.filter(b => b.checked);
     screens.forEach(box => box.addEventListener('change', () => {
-      if (screens.filter(b => b.checked).length > l.maxViewports) box.checked = false;
+      const at = order.indexOf(box);
+      if (at >= 0) order.splice(at, 1);
+      if (box.checked) order.push(box);
+      while (order.length > l.maxViewports) order.shift().checked = false;
     }));
+    const choices = document.querySelector('.panel .choices');
+    if (choices) {
+      const note = document.createElement('p');
+      note.className = 'hint';
+      note.textContent = `Guest accounts use Safe mode and up to ${l.maxViewports} screens. Full mode is for admin accounts.`;
+      choices.after(note);
+    }
     const hint = document.querySelector('.trio')?.parentElement?.querySelector('.hint');
     if (hint) hint.textContent = `Your guest account allows up to ${l.maxPages} pages, ${l.maxDepth} links deep, ${l.maxElements} controls per page and ${l.maxViewports} screen sizes per test.`;
 
