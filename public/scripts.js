@@ -83,7 +83,7 @@ async function post(action, data = {}) {
     if (!res.ok) { notice('message', result.error.includes('Invalid URL') ? 'Enter the full website address, starting with http' : result.error); return null; }
     return result;
   } catch {
-    notice('message', 'SiteTester is not responding. Check that "npm start" is still running.');
+    notice('message', 'Verity-QA is not responding. Check that "npm start" is still running.');
     return null;
   }
 }

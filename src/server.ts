@@ -56,7 +56,7 @@ if (EMAIL_LOGIN && !/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(SB_URL) && !/^ht
 if (EMAIL_LOGIN && !OPEN_SIGNUP && !OWNER_EMAILS.length) stop('Email sign-in needs OWNER_EMAILS (owners) or OPEN_SIGNUP=1.');
 if (OPEN_SIGNUP && !GITHUB_LOGIN && !GOOGLE_LOGIN && !EMAIL_LOGIN) stop('OPEN_SIGNUP=1 needs Google, GitHub or email sign-in to be set up.');
 if (PASSWORD !== '' && PASSWORD.length < 12) stop('APP_PASSWORD must have at least 12 characters.');
-if (exposed && !AUTH_ON) stop('Set up sign-in (Google, GitHub, or APP_PASSWORD with 12+ characters) before making SiteTester reachable from other computers.');
+if (exposed && !AUTH_ON) stop('Set up sign-in (Google, GitHub, or APP_PASSWORD with 12+ characters) before making Verity-QA reachable from other computers.');
 
 const digest = (v: string) => createHash('sha256').update(v).digest();
 
@@ -560,4 +560,4 @@ createServer(async (req, res) => {
   } catch (e) {
     json(400, { error: (e as Error).message.split('\n')[0] });
   }
-}).listen(PORT, HOST, () => console.log(`SiteTester running at http://localhost:${PORT}`));
+}).listen(PORT, HOST, () => console.log(`Verity-QA running at http://localhost:${PORT}`));

@@ -359,7 +359,7 @@ export class GithubScan {
       headers: {
         accept: 'application/vnd.github+json',
         'x-github-api-version': '2022-11-28',
-        'user-agent': 'SiteTester-local',
+        'user-agent': 'Verity-QA',
         ...(this.token ? { authorization: `Bearer ${this.token}` } : {}),
       },
     });
@@ -378,7 +378,7 @@ export class GithubScan {
       const when = reset ? new Date(Number(reset) * 1000).toLocaleTimeString() : 'later';
       throw new GithubApiError(
         `GitHub rate limit reached; it resets at ${when}. ` +
-        (this.token ? '' : 'Set GITHUB_TOKEN before starting SiteTester to raise the limit from 60 to 5,000 requests per hour.'),
+        (this.token ? '' : 'Set GITHUB_TOKEN before starting Verity-QA to raise the limit from 60 to 5,000 requests per hour.'),
         res.status, true,
       );
     }

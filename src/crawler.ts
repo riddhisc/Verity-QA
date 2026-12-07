@@ -190,7 +190,7 @@ export class Crawler {
             const method = (init?.method ?? request?.method ?? 'GET').toUpperCase();
             if ((init?.keepalive ?? request?.keepalive) && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
               held(`${method} ${request?.url ?? input}`);
-              return Promise.reject(new TypeError('Blocked by SiteTester dry run'));
+              return Promise.reject(new TypeError('Blocked by Verity-QA dry run'));
             }
             return originalFetch(input, init);
           };

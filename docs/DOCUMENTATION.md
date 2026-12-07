@@ -1,0 +1,431 @@
+# Verity-QA documentation
+
+Verity-QA opens a website in a real browser, visits its pages, tries its buttons and forms while you watch, and reports what failed. This document explains how to use it, how it works inside, and how to run, host and test it.
+
+Related files: [README.md](../README.md) (short start), [DESIGN.md](DESIGN.md) (interface, colours, wireframes), [DEPLOY.md](../DEPLOY.md) (your own server), [DEPLOY-RENDER.md](../DEPLOY-RENDER.md) (Render and sign-in setup).
+
+**Contents**
+1. [What it does](#1-what-it-does) · 2. [Quick start](#2-quick-start) · 3. [Using the app](#3-using-the-app) · 4. [Understanding results](#4-understanding-results) · 5. [Safe mode and Full mode](#5-safe-mode-and-full-mode) · 6. [Accounts and limits](#6-accounts-and-limits) · 7. [Architecture](#7-architecture) · 8. [HTTP interface](#8-http-interface) · 9. [Data on disk](#9-data-on-disk) · 10. [Configuration](#10-configuration) · 11. [Hosting](#11-hosting) · 12. [Command line and CI](#12-command-line-and-ci) · 13. [Automated tests](#13-automated-tests) · 14. [Security notes](#14-security-notes) · 15. [Known limits](#15-known-limits) · 16. [Troubleshooting](#16-troubleshooting) · 17. [Project layout](#17-project-layout) · 18. [Changing and releasing](#18-changing-and-releasing)
+
+---
+
+## 1. What it does
+
+| Feature | Summary |
+|---|---|
+| Site test | Crawls a site from a start address, loads each page, clicks buttons and links, fills forms, and records errors, slow loads and controls that do nothing. |
+| Live view | Shows the page being tested as it happens, with pause, step, stop and speed controls. |
+| Screens | Desktop (1280 by 800), tablet (820 by 1180) and mobile (390 by 844). |
+| Important pages | Pages you list are tested first, with up to three times as many controls, even when the page limit is reached. |
+| Projects | Save a site's settings, run it again later, and see what is new, still broken or fixed. |
+| History and reports | Every result is stored; download an HTML report or JSON data; delete results. |
+| Speed | Lists real page loads slowest first with rule-based advice. |
+| Expectations | Optional rules such as "clicking Add makes the cart count increase". |
+| Automation scripts | Record or describe a task, check the steps, run them live, and download a Playwright script. Admin only. |
+| GitHub workflows | Paste a profile or repository link to list failing GitHub Actions workflows. Read only. |
+| Accounts | Google, GitHub, and email with password. Each person sees only their own work. |
+
+## 2. Quick start
+
+Needs Node.js 20 or newer.
+
+```
+npm install
+npm run setup      # downloads the Chromium test browser, one time
+npm start          # open http://localhost:3000
+```
+
+Try it on the built-in demo site, which has deliberate faults:
+
+```
+npm run demo       # in a second terminal, serves http://localhost:4100
+```
+
+Then test `http://localhost:4100` from Home. Run it locally first; no sign-in is needed on your own computer.
+
+## 3. Using the app
+
+### Home
+
+1. Type a website address and press **Start test**.
+2. Before starting, you can change the settings on the same page:
+   - **What to check:** mode (Safe or Full), screens (Desktop, Tablet, Mobile), and whether to test buttons and forms.
+   - **About this site:** a description (printed in the report) and important pages, one path per line, such as `/checkout`.
+   - **Project:** open a saved project, or type a name and press **Save project**.
+   - **Limits:** how many pages, how many links deep, and how many controls per page.
+   - **Leave things out, and set expected results:** page paths to skip, CSS selectors to skip, and expectations in JSON.
+3. While the test runs the settings collapse. Use **Pause**, **Next step**, **Stop** and **Speed**.
+4. When it finishes, read the summary line, filter the list, and download the report or data.
+
+### Settings
+
+A separate page for things that belong to the whole account.
+- **Projects:** each saved site with its description, last result and important pages. **Open and test** loads it on Home. **Delete** removes it (past results stay in History). Admin accounts can also save a sign-in for sites behind a login.
+- **History:** every saved result, filterable by project. Each row shows the result and what changed since the last run, with **Report**, **Data** and **Delete**.
+- **Account:** who you are, your limits if you are a guest, and **Sign out**.
+
+### Automation scripts (admin)
+
+Record a task in a real browser, or describe it in words, or both. Check the steps, run them live, and download a Playwright script. Describing uses a model running on your own computer through Ollama; it only suggests steps, which are validated, and never runs code. A downloaded script has no safe mode: run it only against a test copy.
+
+### GitHub workflows
+
+Paste a profile or repository link. The scan lists failing GitHub Actions workflows and suggests re-run, investigate or fix. It only reads. Guests can scan up to 10 public repositories at a time and 5 scans a day.
+
+## 4. Understanding results
+
+**Pages**
+
+| Status | Meaning |
+|---|---|
+| Passed | Loaded without errors |
+| Warning | Loaded, but with a problem such as a console error, a broken image or a slow load (3 seconds or more) |
+| Failed | Could not load, returned an error code, crashed, or took 60 seconds or more |
+| Skipped | Not tested (ignored path, or outside the site) |
+
+**Controls (buttons, links, forms)**
+
+| Verdict | Meaning |
+|---|---|
+| Working | Something happened and there were no errors |
+| Broken | Clicking caused an error |
+| No effect | Nothing visibly happened. Check it by hand |
+| Not verified | The action was blocked by safe mode, so the outcome is unknown |
+| Skipped | Deliberately not touched (risky wording, ignored selector, disabled) |
+
+"Working" and "passed" do not prove the result is correct. Use expectations when you need to check a specific outcome.
+
+**Comparing runs.** A result is compared with the last complete run that had the same address, screen size and mode. The history shows how many problems are new, still broken, or fixed.
+
+**Expectations.** A JSON list; `path` is the page and `click` is a CSS selector:
+
+```json
+[
+  { "path": "/shop", "click": "#add", "expect": { "selector": "#cart-count", "increases": true } },
+  { "path": "/",     "click": "#help", "expect": { "selector": "#help-box", "visible": true } },
+  { "path": "/",     "click": "#about", "expect": { "urlContains": "/about" } },
+  { "path": "/form", "click": "#check", "expect": { "selector": "#result", "textContains": "OK" } }
+]
+```
+
+Expectations only run on pages the test visits. Check that they appear in the results.
+
+## 5. Safe mode and Full mode
+
+| | Safe (default) | Full |
+|---|---|---|
+| Forms | Not submitted | Submitted |
+| POST, PUT, PATCH, DELETE, beacons, WebSocket messages from the page | Blocked and reported as *not verified* | Allowed |
+| Who can use it | Everyone | Admin accounts only |
+| Use on | Any site you may test | A test copy with test accounts only |
+
+In both modes, controls and links whose wording suggests delete, remove, pay, buy, checkout, send, log out, unsubscribe or similar are skipped. This depends on the wording, so an unlabelled icon button can be missed.
+
+Safe mode is a safeguard, not a guarantee: a site that changes data on a plain GET request will still change it.
+
+## 6. Accounts and limits
+
+### Sign-in methods
+
+| Method | Set up with |
+|---|---|
+| Email and password (sign up, confirm email, forgot password) | `SUPABASE_URL`, `SUPABASE_KEY` |
+| Google | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` |
+| GitHub | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` |
+| Owner password | `APP_PASSWORD` (12 or more characters) |
+
+With none of these set and the server only reachable from your own computer, there is no sign-in and you are the admin.
+
+### Roles
+
+- **Admin** (called owner in the configuration): every feature. A person is an admin if they use `APP_PASSWORD`, their GitHub user name is in `ALLOWED_GITHUB_USERS`, or their confirmed email is in `OWNER_EMAILS`.
+- **Guest:** anyone else, only when `OPEN_SIGNUP=1`. Otherwise strangers cannot sign in.
+
+### Guest limits
+
+| Limit | Value | Setting |
+|---|---|---|
+| Mode | Safe only | |
+| Websites | Public addresses only | |
+| Pages per test | 15 | `SITETESTER_GUEST_MAX_PAGES` |
+| Link depth | 2 | |
+| Controls per page | 15 | `SITETESTER_GUEST_MAX_ELEMENTS` |
+| Screens per test | 2 | |
+| Tests per day | 10 | `SITETESTER_GUEST_DAILY_RUNS` |
+| Length of a test | 5 minutes | `SITETESTER_GUEST_MAX_MINUTES` |
+| Saved projects | 10 | |
+| GitHub scan size | 10 repositories | `SITETESTER_GUEST_GITHUB_REPOS` |
+| GitHub scans per day | 5 | `SITETESTER_GUEST_GITHUB_SCANS` |
+| Tests at once, whole server | 2 | `SITETESTER_MAX_CONCURRENT` |
+| Not available | Automation scripts, saved site sign-ins, Full mode | |
+
+The form shows these limits and stops at them, and the server enforces them again, so changing the page cannot raise them.
+
+### Separate workspaces
+
+Each person has their own folder. Projects, results, reports and live state are private to them. One person cannot read another's data, even by guessing an address.
+
+## 7. Architecture
+
+```
+ Browser (vanilla JS pages)                 Server (Node, TypeScript)                Test browser
+┌──────────────────────────┐   HTTP/JSON  ┌───────────────────────────────┐        ┌────────────┐
+│ index / settings / login │ ───────────► │ server.ts                     │ drives │ Chromium   │
+│ scripts / github         │ ◄─────────── │  sign-in, limits, routing     │ ─────► │ (Playwright│
+│ app.js, settings.js ...  │   SSE events │  per-person state (Live)      │        │  headless) │
+└──────────────────────────┘              │                               │ ◄───── └────────────┘
+                                          │ runner.ts ► crawler.ts        │ screenshots, events
+                                          │            ► interact.ts      │
+                                          │ store.ts  ► data/ (JSON files)│
+                                          └───────────────────────────────┘
+```
+
+### What happens in one test
+
+1. The page posts the settings to `/api/start`.
+2. `server.ts` identifies the person, applies guest limits, reserves a test slot (`limits.ts`), and builds one job per screen size.
+3. `runner.ts` prepares each job and starts `crawler.ts`, which opens Chromium through Playwright.
+4. The crawler loads the start page, then important pages, then follows links up to the page and depth limits. For each page it records status, timing, console errors and broken requests.
+5. `interact.ts` finds buttons, links and forms, skips risky ones, tries each, and judges the outcome. In safe mode, `crawler.ts` blocks requests that would send data.
+6. Every page, control, log line and screenshot frame is sent to the browser as a server-sent event, so the live view updates immediately.
+7. When finished, the result is compared with the last matching run, saved by `store.ts`, and listed in History.
+
+### Live updates
+
+The browser opens `/api/events`, a server-sent event stream. Event names: `reset`, `page`, `element`, `log`, `state`, `report`, `reports`, and `frame` (screenshots). Reopening the page replays what has happened so far.
+
+### Modules
+
+| File | Role |
+|---|---|
+| `src/server.ts` | HTTP server, routing, sign-in, sessions, limits, per-person state |
+| `src/store.ts` | Reads and writes projects, sessions, runs and history. Scoped to one person's folder |
+| `src/limits.ts` | Guest limits, daily counters, global concurrency |
+| `src/netguard.ts` | Refuses private and internal addresses for guests |
+| `src/runner.ts` | Prepares jobs, runs the crawler, builds the result and comparison |
+| `src/crawler.ts` | Browser control, page loading, link following, request blocking, screenshots |
+| `src/interact.ts` | Finds and tries controls, judges outcomes, runs expectations |
+| `src/safety.ts` | Risky wording rules, ignored paths |
+| `src/perf.ts` | Page-load timing and speed advice |
+| `src/report.ts` | Builds the HTML report |
+| `src/types.ts` | Shared types and screen sizes |
+| `src/recorder.ts`, `src/steps.ts`, `src/script-runner.ts`, `src/scripts-api.ts`, `src/ai.ts` | Automation scripts: record, describe, validate, run, export |
+| `src/github.ts`, `src/github-api.ts`, `src/github-types.ts` | GitHub workflow scans |
+| `src/cli.ts` | Command line and CI use |
+| `src/inpage.ts` | Code injected into tested pages to find controls |
+| `public/*` | The interface: pages, scripts and one stylesheet (`style.css`) |
+
+## 8. HTTP interface
+
+All `/api` routes return JSON unless noted. Routes marked **signed in** need a valid session when sign-in is on. Routes marked **admin** return 403 for guests.
+
+**Public**
+
+| Method and path | Purpose |
+|---|---|
+| `GET /login`, `/reset` | Sign-in and password reset pages |
+| `GET /auth/options` | Which sign-in methods are enabled |
+| `POST /api/auth/signup`, `login`, `forgot`, `reset`, `session` | Email and password accounts (through Supabase) |
+| `GET /auth/github`, `/auth/github/callback`, `/auth/google`, `/auth/google/callback` | OAuth sign-in |
+| `POST /api/login` | Owner password sign-in |
+
+**Signed in**
+
+| Method and path | Purpose |
+|---|---|
+| `GET /api/session` | Who you are, your role, and your limits if you are a guest |
+| `POST /api/logout` | Sign out |
+| `POST /api/start` | Start a test |
+| `POST /api/control` | `stop`, `pause`, `resume`, `step`, `speed` |
+| `GET /api/events` | Live event stream |
+| `GET /api/state` | Current run state |
+| `GET`, `POST /api/projects` | List or save projects |
+| `POST /api/projects/delete` | Delete a project |
+| `GET /api/history` | All saved results, newest first |
+| `POST /api/runs/delete` | Delete one result |
+| `GET /api/report?key=&id=&format=html\|json` | Download a result |
+| `POST /api/github/start`, `stop`; `GET /api/github/events` | GitHub scan (guests are limited) |
+
+**Admin only**
+
+| Method and path | Purpose |
+|---|---|
+| `POST /api/script/*`, `GET /api/script/events`, `/api/script/models` | Automation scripts |
+| `POST /api/login/start`, `save`, `cancel` | Save a sign-in for a tested site |
+
+Pages: `/`, `/settings`, `/scripts` (admin), `/github`. Guests who open `/scripts` are redirected to `/`.
+
+## 9. Data on disk
+
+Everything is stored as JSON files in `data/` (or the folder in `SITETESTER_DATA`). The folder is in `.gitignore` and is never committed.
+
+```
+data/
+├── projects.json                   saved projects (admin)
+├── sessions/<project>.json         saved site sign-ins (admin); treat as a password
+├── runs/<project or site>/<id>.json   full results, newest 50 kept
+├── meta/<project or site>/<id>.json   small summary used by History
+└── users/<account>/...             the same layout for each other person
+```
+
+`SITETESTER_KEEP_RUNS` (default 50, minimum 5) sets how many results are kept per site. On free hosting this folder is erased on restart (see section 15).
+
+## 10. Configuration
+
+All settings are environment variables.
+
+**Server**
+
+| Name | Meaning | Default |
+|---|---|---|
+| `PORT` | Port to listen on | 3000 |
+| `HOST` | Address to bind. Use `0.0.0.0` on a server | `127.0.0.1` (Render sets it automatically) |
+| `PUBLIC_HOST` | Public address without `https://`, used to check requests | Taken from Render when available |
+| `SESSION_SECRET` | Signs session cookies. Set it so sign-ins survive restarts | Random on each start |
+| `SITETESTER_DATA` | Data folder | `./data` |
+| `SITETESTER_KEEP_RUNS` | Results kept per site | 50 |
+| `SITETESTER_NO_SANDBOX` | `1` when Chromium cannot use its own sandbox (containers) | off |
+
+**Sign-in and roles**
+
+| Name | Meaning |
+|---|---|
+| `SUPABASE_URL`, `SUPABASE_KEY` | Email and password accounts. Use the publishable key, never the secret key |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub sign-in |
+| `OWNER_EMAILS` | Confirmed emails that are admins, comma separated |
+| `ALLOWED_GITHUB_USERS` | GitHub user names that are admins, comma separated |
+| `OPEN_SIGNUP` | `1` lets anyone else sign in as a guest |
+| `APP_PASSWORD` | Optional admin password, 12 or more characters |
+| `SITETESTER_AUTH_TRIES` | Sign-in attempts allowed per address per 10 minutes (default 20) |
+
+The server refuses to start with an inconsistent combination (for example a client id without its secret, or a public address with no sign-in) and prints why.
+
+**Limits**: see section 6.
+
+**Testing behaviour**
+
+| Name | Meaning | Default |
+|---|---|---|
+| `SITETESTER_NAV_TIMEOUT_MS` | Page load timeout | 120000 |
+| `SITETESTER_IGNORE_HTTPS_ERRORS` | `1` accepts self-signed certificates | off |
+| `GITHUB_TOKEN` (or `GH_TOKEN`) | Raises the GitHub request limit from 60 to 5,000 an hour | none |
+| `OLLAMA_URL` | Where the local model runs (must be this computer) | `http://127.0.0.1:11434` |
+| `HEADED` | `1` shows the browser window when running a downloaded automation script | off |
+
+## 11. Hosting
+
+- **Your own computer:** `npm start`. No sign-in needed.
+- **Render (free plan):** see [DEPLOY-RENDER.md](../DEPLOY-RENDER.md). Uses the included `Dockerfile` (Playwright image) and `render.yaml`. Pushing to GitHub redeploys automatically.
+- **Your own server with HTTPS:** see [DEPLOY.md](../DEPLOY.md), which uses `compose.yaml` and Caddy.
+
+Never expose the app to the internet without sign-in and HTTPS.
+
+## 12. Command line and CI
+
+```
+npm run cli -- --url http://localhost:5173
+npm run cli -- --project "My shop" --viewport desktop,mobile --out reports
+npm run cli -- --all --pages-only
+```
+
+| Option | Meaning |
+|---|---|
+| `--url`, `--project`, `--all` | What to test: an address, a saved project, or every saved project |
+| `--viewport` | `desktop`, `tablet`, `mobile`, comma separated (default `desktop`) |
+| `--out` | Folder for HTML and JSON reports (default `reports`) |
+| `--pages-only` | Do not try buttons and forms |
+| `--full --yes` | Really submit forms and allow write requests |
+
+Exit code: 0 no failures, 1 failures found, 2 could not run.
+
+## 13. Automated tests
+
+`npm test` runs these suites. Stop `npm run demo` first because the tests start their own demo site.
+
+| Suite | What it checks |
+|---|---|
+| `test/e2e.ts` | A full run against the demo site: pages, controls, safe mode, reports, mobile, command line |
+| `test/scripts.ts` | Recording, describing, validating, running and exporting automation scripts |
+| `test/features.ts` | Speed report, GitHub scan, ignore rules, expectations |
+| `test/deploy.ts` | Startup rules, sign-in cookies, host checks, safe configuration |
+| `test/signin.ts` | GitHub sign-in with a fake provider |
+| `test/accounts.ts` | Separate workspaces, guest limits, roles, blocked private addresses |
+| `test/email.ts` | Email sign-up, confirmation, forgot password, with a fake provider |
+| `test/focus.ts` | Important pages and description |
+| `test/history.ts` | Saving, listing and deleting results |
+| `test/scanlimit.ts` | Daily GitHub scan limit for guests |
+| `test/tokens.ts` | Design tokens in the stylesheet match `docs/design-tokens.json` |
+
+Real Google, GitHub and Supabase sign-in are tested only against fake providers here. Email sign-up and the confirmation link have been confirmed by hand on the hosted site. Google and GitHub sign-in, and the forgot-password email, should be tried once on your own deployment.
+
+## 14. Security notes
+
+- Sessions are signed cookies (`HttpOnly`, `SameSite=Lax`, `Secure` on a public address). OAuth uses a state cookie to prevent forged callbacks.
+- Sign-in attempts are rate limited per address; owner password attempts are limited separately.
+- Guest tests refuse private, local and internal addresses, and block requests to them from inside the tested page, so a guest cannot use the server to probe its network. This is a safeguard, not a guarantee.
+- Text from tested sites (page names, addresses, messages) is shown as plain text, never as HTML.
+- Saved site sign-ins in `data/sessions/` can be used to access accounts. They are admin only; never share or commit them.
+- Sensitive information (keys, tokens) belongs in environment variables, never in the repository.
+- Only test websites you own or have permission to test.
+
+## 15. Known limits
+
+- **Free hosting.** On Render's free plan the app sleeps after 15 minutes without visits (about a minute to wake), and saved projects and reports are erased when it restarts. Use a paid disk or your own server to keep data.
+- **Small machine.** Chromium may crash on a very small server. If tests crash, this is the likely cause.
+- **Counters reset on restart.** Daily test counts and live state are held in memory.
+- **Not load tested.** Two tests at once is a conservative guess for the free plan.
+- **Shared GitHub request limit.** All scans share one limit unless `GITHUB_TOKEN` is set.
+- **Single-page apps.** Route changes inside a single-page app are not timed.
+- **Wording-based safety.** Risky controls are recognised by their text; an unlabelled icon can be missed.
+- **Scope.** Verity-QA checks that pages load and controls work. It does not audit accessibility or compare screenshots between runs.
+- **Describing scripts** needs a local model and its quality varies; read every step.
+
+## 16. Troubleshooting
+
+| Symptom | Likely cause and fix |
+|---|---|
+| "No open ports detected" on Render | Set `HOST` to `0.0.0.0` and `PUBLIC_HOST` to your address |
+| `{"error":"Forbidden"}` page | `PUBLIC_HOST` is missing or does not match the address you opened |
+| Server stops on start with a message | A sign-in setting is incomplete; the message says which |
+| Everyone is signed out after a restart | Set `SESSION_SECRET` |
+| "You have used your N tests for today" | Guest daily limit; try tomorrow or raise `SITETESTER_GUEST_DAILY_RUNS` |
+| "The server is busy" | Two tests are already running; try again in a minute |
+| Confirmation email never arrives | Supabase's built-in sender allows only a few emails an hour; add your own SMTP |
+| Push says "nothing to commit" | The new files were not copied into the repository folder; check the folder path and copy again |
+| Old page after deploying | Wait until Render shows Live, then press Ctrl+F5 |
+| Test browser will not start | Run `npm run setup`; in a container set `SITETESTER_NO_SANDBOX=1` |
+
+## 17. Project layout
+
+```
+Verity-QA/
+├── src/              server and test engine (TypeScript)
+├── public/           interface: HTML, one JavaScript file per page, style.css
+├── test/             automated test suites
+├── demo/site.mjs     small site with deliberate faults, for trying and testing
+├── docs/             this documentation, DESIGN.md, design-tokens.json, images/
+├── Dockerfile        Playwright image for hosting
+├── compose.yaml      own-server setup with Caddy
+├── render.yaml       Render service definition
+├── DEPLOY.md, DEPLOY-RENDER.md, README.md
+└── package.json      scripts: start, demo, cli, test, setup
+```
+
+Languages and tools: Node.js 20 or newer, TypeScript run directly with `tsx`, Playwright for the browser, plain HTML, CSS and JavaScript for the interface (no front-end framework or build step).
+
+## 18. Changing and releasing
+
+1. Make the change and run `npm test`.
+2. If the interface changed, follow section 16 of [DESIGN.md](DESIGN.md) (tokens, contrast, screenshots).
+3. If a setting, route or limit changed, update sections 6, 8 and 10 here.
+4. Commit and push to GitHub:
+
+```
+git add .
+git status
+git commit -m "Describe the change"
+git push
+```
+
+5. Render redeploys on its own. Wait until it shows **Live**, then open the site and press Ctrl+F5.

@@ -58,7 +58,7 @@ const totals = (t: Record<string, number>) => Object.entries(t).map(([k, v]) => 
 export function toHtml(run: Run): string {
   const c = run.comparison;
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SiteTester report: ${esc(run.name)}</title>
+<title>Verity-QA report: ${esc(run.name)}</title>
 <style>body{font:15px system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px;overflow-wrap:anywhere}article{border:1px solid #ccc;border-radius:8px;padding:0 16px;margin:12px 0}img{max-width:100%;max-height:480px;border:1px solid #ddd}</style>
 <h1>${esc(run.name)}</h1>
 <p>${esc(run.url)}<br>${esc(run.startedAt)}, ${esc(run.viewport)}, ${run.mode === 'dry' ? 'dry run' : 'full mode'}${run.completed ? '' : ', <b>incomplete run</b>'}</p>

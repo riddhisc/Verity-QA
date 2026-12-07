@@ -3,6 +3,11 @@
 Opens your website in a real browser, visits its pages, tries its buttons and forms while you watch, and reports what failed.
 Runs only on your computer. No paid services or API keys.
 
+## Documentation
+- [docs/DOCUMENTATION.md](docs/DOCUMENTATION.md): how to use it, how it works, configuration, API, tests and limits.
+- [docs/DESIGN.md](docs/DESIGN.md): interface design, lo-fi wireframes, hi-fi screens, colours, type and components.
+- [docs/design-tokens.json](docs/design-tokens.json): every colour and its role.
+
 ## Setup
 Needs Node.js 20 or newer and an internet connection for the first install.
 

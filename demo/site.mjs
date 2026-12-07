@@ -1,4 +1,4 @@
-// A small site with deliberate faults, for checking SiteTester.
+// A small site with deliberate faults, for checking Verity-QA.
 import { createServer } from 'node:http';
 
 const nav = ['/', '/about', '/missing', '/server-error', '/crash', '/console-error', '/broken-image', '/bad-api', '/app', '/controls']

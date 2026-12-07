@@ -21,7 +21,7 @@ export function scriptRunner(run: ScriptRun, emit: Emit) {
       for (const [i, step] of run.steps.entries()) {
         index = i;
         emit('step', { index, status: 'running' });
-        if (riskyStep(step)) throw new Error('SiteTester does not perform delete, pay, send or sign-out actions');
+        if (riskyStep(step)) throw new Error('Verity-QA does not perform delete, pay, send or sign-out actions');
         const blocked = browser.blocked.length;
         const target = step.selector ? page.locator(step.selector) : undefined;
         if (target && !isCheck(step)) {

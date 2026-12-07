@@ -55,7 +55,7 @@ export function toScript(url: string, steps: Step[]): string {
   });
   const secret = steps.some(s => s.value === PASSWORD)
     ? `const password = process.env.SITETESTER_PASSWORD;\nif (!password) throw new Error('Set SITETESTER_PASSWORD first');\n` : '';
-  return `// Made with SiteTester. This performs real actions: run it against a test copy.
+  return `// Made with Verity-QA. This performs real actions: run it against a test copy.
 // Needs: npm install playwright && npx playwright install chromium
 import { chromium } from 'playwright';
 

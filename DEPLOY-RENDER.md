@@ -16,10 +16,10 @@ Never share the address without the password set. Sign-in window and recording d
 ## Sign-in: every person has their own account
 People sign in with Google or GitHub. Each person sees only their own tests, projects and reports.
 There are two kinds of account:
-- **Owner**: every feature (full mode, recording, GitHub workflows, saved site sign-ins). You, and people you trust.
+- **Owner** (shown as Admin in the app): every feature (full mode, recording, unlimited GitHub workflows, saved site sign-ins). You, and people you trust.
 - **Guest**: anyone else, if you turn on open sign-up. Safe mode only, public websites only, up to 15 pages per test,
   2 screen sizes, 10 tests a day, 5 minutes per test, two tests at once on the whole server.
-  No recording, AI, GitHub workflows or saved site sign-ins.
+  GitHub workflows are limited to 10 repositories a scan and 5 scans a day. No recording, describing scripts or saved site sign-ins.
 
 ### Email and password (Supabase)
 1. Create a free project at https://supabase.com.

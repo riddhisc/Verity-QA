@@ -102,7 +102,7 @@ async function post(action, data = {}) {
   try {
     const res = await fetch('/api/github/' + action, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
     if (!res.ok) $('message').textContent = (await res.json()).error;
-  } catch { $('message').textContent = 'SiteTester is not responding. Check that "npm start" is still running.'; }
+  } catch { $('message').textContent = 'Verity-QA is not responding. Check that "npm start" is still running.'; }
 }
 $('form').onsubmit = e => {
   e.preventDefault();
