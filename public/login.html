@@ -2,9 +2,14 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="description" content="Verity-QA opens every page of a website, clicks the buttons, tries the forms and shows what fails, live.">
+  <meta property="og:title" content="Verity-QA: find what's broken before your visitors do">
+  <meta property="og:description" content="Open-source website testing. Watch every page, button and form being checked, then get a report.">
+  <meta property="og:type" content="website">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sign in · Verity-QA</title>
-  <link rel="icon" href="data:,">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%3Crect width=%2224%22 height=%2224%22 rx=%226%22 fill=%22%230a6c74%22/%3E%3Cpath d=%22M7 12.6l3.2 3.2L17 8.8%22 fill=%22none%22 stroke=%22%23fff%22 stroke-width=%222.4%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22/%3E%3C/svg%3E">
+  <meta name="theme-color" content="#0f2b31">
   <link rel="stylesheet" href="/style.css">
   <style>
     .login { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
@@ -33,7 +38,7 @@
 <body>
   <main class="login">
     <section class="card">
-      <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Zm-1.2 14.2-3.5-3.5 1.4-1.4 2.1 2.1 4.6-4.6 1.4 1.4-6 6Z"/></svg><strong>Verity-QA</strong></div>
+      <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6"/><path d="M7 12.6l3.2 3.2L17 8.8"/></svg><strong>Verity-QA</strong></div>
       <h1 id="title">Sign in</h1>
       <p class="hint" id="intro"></p>
       <p class="notice" id="notice" role="status" hidden></p>
@@ -65,6 +70,10 @@
       <p id="terms" class="hint" hidden>Only test websites you own or have permission to test. Guest accounts use safe mode, up to 15 pages, and a few tests a day.</p>
     </section>
   </main>
+  <footer class="site-footer">
+    <div><p>Verity-QA is an open-source website testing tool built by Riddhi Chavan.</p><p class="tech">Built with Node.js, TypeScript and Playwright</p></div>
+    <nav aria-label="Project links"><a href="https://github.com/riddhisc/Verity-QA" target="_blank" rel="noopener">Source on GitHub</a><a href="https://github.com/riddhisc/Verity-QA/blob/main/docs/DOCUMENTATION.md" target="_blank" rel="noopener">Documentation</a></nav>
+  </footer>
   <script src="/login.js"></script>
 </body>
 </html>

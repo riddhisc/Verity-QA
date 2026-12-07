@@ -282,6 +282,15 @@ These are real screenshots of the running application (taken against the bundled
 | Automation scripts | ![Automation scripts](images/08-scripts.png) |
 | Home on a phone | ![Home on a phone](images/09-home-mobile.png) |
 
+**Finishing details (added after the first hi-fi)**
+- **Logo and favicon:** a teal rounded square with a white check mark, used in the top bar and as the browser tab icon (an inline SVG, so it needs no extra file).
+- **Hero texture:** a faint 36px grid on the dark band, like graph paper, to suggest measuring and checking.
+- **One moving moment:** when Home loads, the example result card runs a short scan. Each row shows "Checking" and then settles into its result (Passed, Problem, To review) over about four seconds. It plays once and is static for people who ask for reduced motion.
+- **Panel icons:** a small line icon beside each panel title (checklist, document, folder, sliders) so panels are recognisable at a glance.
+- **Result health bar:** above the result list, a segmented bar (green, amber, red) with the counts, so the outcome of a test is visible before reading any row.
+- **Footer:** who built it, the technology, and links to the source and documentation.
+- **Link previews:** page description and Open Graph tags so a shared link shows a title and summary.
+
 **Reading the Home hi-fi against its lo-fi**
 - The hero band uses the dark teal `hero` colour so the page opens with one strong block and one bright action (`signal` green button).
 - The example result card is a small, dark "browser" with the same badges as real results, so people learn the vocabulary (Passed, Problem, To review) before they run a test.
@@ -404,7 +413,7 @@ Not checked here: `hero-muted`, `stage-faint` and `disabled`. They are used for 
 - **Spacing steps** used in the stylesheet: 4, 6, 8, 10, 12, 14, 16, 20, 22, 24, 28px. Gaps between panels are 16px; padding inside panels is 20px by 22px; between a label and its field is 4px.
 - **Radius.** 6px for controls, 8px for the hero address bar and notices, 10px for panels and tables.
 - **Elevation.** Flat by default (1px border, no shadow). Two exceptions: the example result card (`0 24px 48px` at 25% black) and dialogs (`0 20px 60px` at 28% of ink).
-- **Motion.** None is used to decorate. The only animation is the browser's own progress bar. Scrolling is instant if the person asked for reduced motion.
+- **Motion.** Used once, with purpose: the example result card on Home runs a short scan when the page loads. Buttons ease their colour in 0.15 seconds and press down 1px when clicked. Everything else is still. All motion is switched off for people who ask for reduced motion.
 
 ## 10. Components
 
@@ -454,6 +463,10 @@ A small rounded label with a coloured dot and a word: Passed (green), To review 
 ### Notice
 
 A full-width message under the form. Red for errors, green for success, amber for the guest notice. Errors say what happened and what to do. A success message uses the same verb as the button that caused it ("Project saved.", "Result deleted.").
+
+### Result health bar
+
+A slim segmented bar above the filter tabs. Green, amber and red segments are sized by how many checks fall in each group, with a line of text ("13 passed, 9 to review, 4 problems"). It hides until there is something to show.
 
 ### Progress
 

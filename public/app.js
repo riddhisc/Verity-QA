@@ -172,6 +172,12 @@ function refresh() {
     button.querySelector('b').textContent = f === 'all' ? all.length : all.filter(k => RESULT[k][1] === f).length;
   }
 
+  const tone = t => all.filter(k => RESULT[k][1] === t).length;
+  const [good, review, bad] = [tone('ok'), tone('attention'), tone('problem')];
+  $('health').hidden = good + review + bad === 0;
+  for (const [node, n] of [['g', good], ['a', review], ['r', bad]]) $('health').querySelector('.' + node).style.flexGrow = n;
+  $('healthText').textContent = `${good} passed, ${review} to review, ${bad} ${bad === 1 ? 'problem' : 'problems'}`;
+
   let shown = 0;
   for (const p of entries) {
     if (!p.record) continue;

@@ -2,14 +2,19 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="description" content="Verity-QA opens every page of a website, clicks the buttons, tries the forms and shows what fails, live.">
+  <meta property="og:title" content="Verity-QA: find what's broken before your visitors do">
+  <meta property="og:description" content="Open-source website testing. Watch every page, button and form being checked, then get a report.">
+  <meta property="og:type" content="website">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Verity-QA</title>
-  <link rel="icon" href="data:,">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22%3E%3Crect width=%2224%22 height=%2224%22 rx=%226%22 fill=%22%230a6c74%22/%3E%3Cpath d=%22M7 12.6l3.2 3.2L17 8.8%22 fill=%22none%22 stroke=%22%23fff%22 stroke-width=%222.4%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22/%3E%3C/svg%3E">
+  <meta name="theme-color" content="#0f2b31">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body data-view="start">
   <header class="topbar">
-    <strong class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l14 7.5-6 1.6-2.7 5.9z"/></svg>Verity-QA</strong>
+    <strong class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6"/><path d="M7 12.6l3.2 3.2L17 8.8"/></svg>Verity-QA</strong>
     <nav class="sections"><a href="/" aria-current="page">Home</a><a href="/scripts">Automation scripts</a><a href="/github">GitHub workflows</a><a href="/settings">Settings</a></nav>
 </header>
 
@@ -28,12 +33,13 @@
         <p class="assure">Safe mode never submits a form or sends data. Public websites only on guest accounts.</p>
         </div>
         <div class="sample" aria-hidden="true">
-          <div class="chrome"><span>your-site.com/checkout</span></div>
+          <div class="chrome"><span>your-site.com</span></div>
+          <div class="scan"><i></i></div>
           <ul>
-            <li><span class="path">/pricing</span><span class="badge ok">Passed</span></li>
-            <li><span class="path">/checkout</span><span class="badge problem">Problem</span><small>“Place order” button does nothing</small></li>
-            <li><span class="path">/contact</span><span class="badge attention">To review</span><small>Form has no confirmation message</small></li>
-            <li><span class="path">/about</span><span class="badge ok">Passed</span></li>
+            <li style="--d:1.1s"><span class="path">/pricing</span><span class="state"><span class="wait">Checking</span><span class="badge ok">Passed</span></span></li>
+            <li style="--d:1.9s"><span class="path">/checkout</span><span class="state"><span class="wait">Checking</span><span class="badge problem">Problem</span></span><small>“Place order” button does nothing</small></li>
+            <li style="--d:2.7s"><span class="path">/contact</span><span class="state"><span class="wait">Checking</span><span class="badge attention">To review</span></span><small>Form has no confirmation message</small></li>
+            <li style="--d:3.3s"><span class="path">/about</span><span class="state"><span class="wait">Checking</span><span class="badge ok">Passed</span></span></li>
           </ul>
           <p>Example of a result</p>
         </div>
@@ -55,7 +61,7 @@
         <div class="panels">
           <div class="col">
             <section class="panel">
-            <h2>What to check</h2>
+            <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l2 2 3-3M3 17l2 2 3-3M12 8h9M12 18h9"/></svg>What to check</h2>
             <div class="choices">
               <fieldset class="segmented">
                 <legend>Mode</legend>
@@ -74,7 +80,7 @@
           </section>
             
             <section class="panel">
-            <h2>Project</h2>
+            <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Project</h2>
             <p class="hint">A project saves this site's settings. Run it again later and Verity-QA shows what was fixed and what broke since the last run.</p>
             <label class="field">Open a saved project <select id="project"><option value="">None (one-off test)</option></select></label>
             <label class="field">Project name <input id="name" placeholder="My shop"></label>
@@ -87,13 +93,13 @@
           </div>
           <div class="col">
             <section class="panel">
-            <h2>About this site</h2>
+            <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h8l4 4v14H7zM15 3v4h4M10 12h6M10 16h6"/></svg>About this site</h2>
             <label class="field">Description <textarea id="description" rows="2" maxlength="1000" placeholder="Online shop. Visitors browse, add to the cart and check out."></textarea></label>
             <label class="field">Important pages, one per line <textarea id="focusPages" rows="2" placeholder="/checkout&#10;/pricing"></textarea></label>
             <p class="hint">Important pages are tested first and with up to three times as many controls, even when the page limit is reached. The description is printed in the report.</p>
           </section>
             <section class="panel">
-            <h2>Limits</h2>
+            <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 5v4M8 15v4"/></svg>Limits</h2>
             <div class="trio">
               <label class="field">Pages <input id="maxPages" type="number" value="50" min="1" max="500"></label>
               <label class="field">Link depth <input id="maxDepth" type="number" value="3" min="0" max="10"></label>
@@ -137,6 +143,7 @@
 
       <div class="columns">
         <section class="results" aria-label="Results">
+          <div id="health" class="health" hidden><div class="bar" aria-hidden="true"><i class="g"></i><i class="a"></i><i class="r"></i></div><p id="healthText"></p></div>
           <div id="filters" class="filters" role="group" aria-label="Filter results">
             <button type="button" data-filter="all" aria-pressed="true">All <b></b></button>
             <button type="button" data-filter="problem" aria-pressed="false">Problems <b></b></button>

@@ -52,7 +52,7 @@ fetch('/api/session').then(r => r.json()).then(s => {
     const choices = document.querySelector('.panel .choices');
     if (choices) {
       const note = document.createElement('p');
-      note.className = 'hint';
+      note.className = 'hint guest-hint';
       note.textContent = `Guest accounts use Safe mode and up to ${l.maxViewports} screens. Full mode is for admin accounts.`;
       choices.after(note);
     }
@@ -97,3 +97,22 @@ if (document.getElementById('maxRepos')) fetch('/api/session').then(r => r.json(
   note.textContent = `Guest accounts can scan up to ${cap} public repositories at a time, ${s.limits.githubDailyScans} scans a day.`;
   input.closest('label')?.parentElement?.append(note);
 }).catch(() => {});
+
+// Footer on every page of the app.
+if (!document.querySelector('.site-footer')) {
+  const foot = document.createElement('footer');
+  foot.className = 'site-footer';
+  const link = (text, href) => { const a = document.createElement('a'); a.textContent = text; a.href = href; a.target = '_blank'; a.rel = 'noopener'; return a; };
+  const about = document.createElement('p');
+  about.textContent = 'Verity-QA is an open-source website testing tool built by Riddhi Chavan.';
+  const tech = document.createElement('p');
+  tech.className = 'tech';
+  tech.textContent = 'Built with Node.js, TypeScript and Playwright';
+  const links = document.createElement('nav');
+  links.setAttribute('aria-label', 'Project links');
+  links.append(link('Source on GitHub', 'https://github.com/riddhisc/Verity-QA'), link('Documentation', 'https://github.com/riddhisc/Verity-QA/blob/main/docs/DOCUMENTATION.md'), link('Design guide', 'https://github.com/riddhisc/Verity-QA/blob/main/docs/DESIGN.md'));
+  const left = document.createElement('div');
+  left.append(about, tech);
+  foot.append(left, links);
+  document.body.append(foot);
+}
