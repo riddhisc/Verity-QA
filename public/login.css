@@ -1,0 +1,21 @@
+.login { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+.card { width: min(100%, 400px); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 32px; }
+.card .brand { margin-bottom: 24px; }
+.card h1 { font-size: 24px; letter-spacing: -.02em; }
+.card p { margin-top: 6px; }
+#providers { display: grid; gap: 10px; margin-top: 24px; }
+a.button { display: block; padding: 10px 14px; text-align: center; border-radius: 6px; text-decoration: none; font-weight: 550; background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); }
+a.button:hover { border-color: var(--muted); }
+.divider { display: flex; align-items: center; gap: 12px; margin-top: 20px; color: var(--muted); }
+.divider::before, .divider::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+form { display: grid; gap: 14px; margin-top: 20px; }
+label { display: grid; gap: 6px; font-weight: 550; }
+label.inline { display: flex; align-items: center; gap: 8px; font-weight: 400; }
+.error { min-height: 20px; color: var(--bad); }
+.notice { margin-top: 16px; padding: 10px 12px; border-radius: 6px; background: var(--good-soft); color: var(--good); }
+form button.primary { padding: 10px 14px; }
+button.link { border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline; font-weight: 550; }
+.row { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
+details { margin-top: 20px; }
+summary { cursor: pointer; color: var(--muted); }
+#terms { margin-top: 20px; }

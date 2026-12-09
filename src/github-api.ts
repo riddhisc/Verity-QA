@@ -29,7 +29,7 @@ function githubAction(action: string, input: any) {
   if ('error' in target) throw new Error(target.error);
   const max = Math.floor(Number(input.maxRepos));
   const next: GithubScan = new GithubScan(target,
-    { maxRepos: Number.isFinite(max) ? Math.min(200, Math.max(1, max)) : 30, includeForks: input.includeForks === true },
+    { maxRepos: Number.isFinite(max) ? Math.min(200, Math.max(1, max)) : 30, includeForks: input.includeForks === true, publicOnly: input.publicOnly === true },
     {
       onRepo: repo => { if (scan === next) broadcast('repo', repo); },
       onRun: run => { if (scan === next) broadcast('run', run); },

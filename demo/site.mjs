@@ -14,6 +14,12 @@ const controls = `
 <button id="modal" onclick="box.showModal()">Open modal</button><dialog id="box">A modal</dialog>
 <button id="save" onclick="fetch('/api/save',{method:'POST'}).then(r=>out.textContent='Saved').catch(()=>{})">Save item</button>
 <button id="btnDelete" onclick="fetch('/api/delete',{method:'DELETE'})">Trash</button>
+<button class="icon-trash" id="iconOnly" onclick="fetch('/api/icondelete',{method:'DELETE'})"><svg width="12" height="12"><use href="#bin"/></svg></button>
+<button id="clueTest" data-testid="remove-item" onclick="fetch('/api/clue1',{method:'POST'})"><svg width="8" height="8"></svg></button>
+<button id="clueAction" data-action="delete-all" onclick="fetch('/api/clue2',{method:'POST'})"></button>
+<button id="clueCy" data-cy="purge-delete" onclick="fetch('/api/clue3',{method:'POST'})"></button>
+<button id="clueTitle" onclick="fetch('/api/clue4',{method:'POST'})"><span title="Delete this"></span></button>
+<button id="clueUse" onclick="fetch('/api/clue5',{method:'POST'})"><svg width="8" height="8"><use href="#icon-trash"></use></svg></button>
 <button class="skip-me" onclick="fetch('/api/ignored',{method:'POST'})">Ignored</button>
 <button disabled>Off</button>
 <button id="route" onclick="history.pushState({},'','/routed');out.textContent='moved'">Go by script</button>

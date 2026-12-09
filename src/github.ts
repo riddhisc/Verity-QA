@@ -2,7 +2,8 @@ import type {
   FailedJob, GithubRunInfo, RepoReport, WorkflowReport, WorkflowRunSummary, WorkflowState,
 } from './github-types.ts';
 
-const API = 'https://api.github.com';
+const API = process.env.SITETESTER_GITHUB_API_BASE || 'https://api.github.com';
+export const GUEST_PUBLIC_ONLY = 'Guest accounts can scan public repositories only.';
 const MAX_JOB_LOOKUPS = 25; // per scan, to protect the rate limit
 const CONCURRENCY = 4;
 const MAX_PAGES = 5; // 500 repositories
@@ -49,7 +50,7 @@ export function parseGithubTarget(input: string): GithubTarget | { error: string
 
 interface RawRepo {
   name: string; full_name: string; html_url: string; default_branch: string;
-  fork: boolean; archived: boolean; disabled?: boolean; pushed_at?: string;
+  fork: boolean; archived: boolean; disabled?: boolean; pushed_at?: string; private?: boolean;
 }
 export interface RawRun {
   id: number; name?: string | null; path?: string; workflow_id: number; head_branch: string | null; head_sha?: string;
@@ -204,7 +205,7 @@ export class GithubScan {
 
   constructor(
     private readonly target: GithubTarget,
-    private readonly opts: { maxRepos: number; includeForks: boolean },
+    private readonly opts: { maxRepos: number; includeForks: boolean; publicOnly?: boolean },
     private readonly events: GithubEvents,
     private readonly token = getToken(),
   ) {
@@ -261,12 +262,17 @@ export class GithubScan {
   private async listRepos(): Promise<RawRepo[]> {
     const { owner, repo } = this.target;
     try {
-      if (repo) return [await this.get<RawRepo>(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`)];
+      if (repo) {
+        const one = await this.get<RawRepo>(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`);
+        if (this.opts.publicOnly && one.private === true) throw new GithubApiError(GUEST_PUBLIC_ONLY, 403);
+        return [one];
+      }
 
       const out: RawRepo[] = [];
       for (let page = 1; page <= MAX_PAGES && out.length < this.opts.maxRepos; page++) {
         const batch = await this.get<RawRepo[]>(`/users/${encodeURIComponent(owner)}/repos?per_page=100&sort=pushed&page=${page}`);
         for (const r of batch) {
+          if (this.opts.publicOnly && r.private === true) continue;
           if (r.archived || r.disabled) { this.run.skippedArchived++; continue; }
           if (r.fork && !this.opts.includeForks) { this.run.skippedForks++; continue; }
           out.push(r);

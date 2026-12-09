@@ -1,0 +1,51 @@
+name: Verity-QA website check
+description: Opens a website in a real browser, tries its pages, buttons and forms, and fails the job if something is broken.
+inputs:
+  url:
+    description: The address to test, for example https://example.com
+    required: true
+  viewport:
+    description: desktop, tablet, mobile, or a comma-separated list
+    default: desktop
+  max-pages:
+    description: Most pages to visit
+    default: "20"
+  fail-on:
+    description: failures or warnings
+    default: failures
+  extra-args:
+    description: Any other command line options, for example "--ignore-path /admin*"
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+    - name: Install Verity-QA
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: |
+        if [ -f package-lock.json ]; then npm ci --omit=dev; else npm install --omit=dev; fi
+        npx playwright install --with-deps chromium
+    - name: Test the website
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      env:
+        SITETESTER_NO_SANDBOX: "1"
+        INPUT_URL: ${{ inputs.url }}
+        INPUT_VIEWPORT: ${{ inputs.viewport }}
+        INPUT_MAX_PAGES: ${{ inputs.max-pages }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_EXTRA: ${{ inputs.extra-args }}
+      run: |
+        # Values reach the shell through environment variables, never pasted into the script text.
+        npx tsx src/cli.ts --url "$INPUT_URL" --viewport "$INPUT_VIEWPORT" --max-pages "$INPUT_MAX_PAGES" --fail-on "$INPUT_FAIL_ON" \
+          --out "$GITHUB_WORKSPACE/verity-qa-reports" --junit "$GITHUB_WORKSPACE/verity-qa-reports/results.xml" $INPUT_EXTRA
+    - name: Keep the reports
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: verity-qa-reports
+        path: verity-qa-reports/
+        if-no-files-found: ignore

@@ -8,6 +8,8 @@ const NO_VALUE = ['click', 'check', 'uncheck', 'expectVisible'];
 let steps = [];
 let current = { recording: false, running: false };
 let busy = false;
+let noWindows = false; // the server has no screen, so it cannot show a recording window
+fetch('/api/session').then(r => r.json()).then(x => { noWindows = x.windows === false; buttons(); }).catch(() => {});
 
 const el = (tag, text, cls) => {
   const node = document.createElement(tag);
@@ -63,7 +65,8 @@ function draw() {
 function buttons() {
   const locked = current.running || current.recording || busy;
   $('record').textContent = current.recording ? 'Stop recording' : 'Record my actions';
-  $('record').disabled = current.running || busy;
+  $('record').disabled = current.running || busy || noWindows;
+  $('record').title = noWindows ? 'Recording needs a screen. It works on your own computer only.' : '';
   $('generate').disabled = locked || !$('model').value;
   $('generate').textContent = busy ? 'Reading the site and writing…' : 'Write steps from description';
   $('run').disabled = $('download').disabled = locked || !steps.length;

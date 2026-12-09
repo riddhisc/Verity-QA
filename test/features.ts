@@ -2,11 +2,10 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { Crawler } from '../src/crawler.ts';
+import { isRisky } from '../src/safety.ts';
 import { GithubScan, parseGithubTarget, analyseWorkflow, type RawRun } from '../src/github.ts';
+import { BASE, demo } from './demo.ts';
 
-const BASE = 'http://localhost:4100';
-const demo = spawn(process.execPath, ['demo/site.mjs'], { stdio: ['ignore', 'pipe', 'inherit'] });
-await new Promise(r => demo.stdout.once('data', r));
 try {
   console.log('1. speed');
   const logs: string[] = [];
@@ -45,5 +44,23 @@ try {
   assert.equal(scan.run.status, 'finished');
   assert.equal(scan.repos.get('acme/api')!.workflows[0].failedJobs[0].failedStep, 'Run tests');
   assert.ok(asked.every(u => u.startsWith('https://api.github.com/')));
+  console.log('3. risky controls');
+  for (const word of ['Cancel subscription', 'Reset', 'Clear all', 'Archive', 'Disable', 'Revoke access', 'Withdraw', 'Transfer', 'Place order', 'Publish', 'Subscribe',
+    'Donate', 'Confirm purchase', 'Approve', 'Reject', 'Ban user', 'Block', 'Terminate', 'Close account', 'Eliminar', 'Borrar', 'Pagar', 'Comprar', 'Enviar',
+    'Supprimer', 'Payer', 'Acheter', 'Envoyer', 'Löschen', 'Bezahlen', 'Kaufen', 'Senden', 'Excluir', 'icon-trash', 'btnDelete']) assert.ok(isRisky(word), word);
+  for (const fine of ['Save', 'Open menu', 'Next', 'Contact us', 'Orders list', 'Blockquote', 'Sendai', 'Pay-per-view guide'.replace('Pay', 'Play')]) assert.ok(!isRisky(fine), fine);
+  const risky = new Crawler({ url: `${BASE}/controls`, maxPages: 1, maxDepth: 0, maxElements: 40, speed: 'fast', mode: 'full', testElements: true,
+    viewport: 'desktop', ignorePaths: [], ignoreSelectors: [], expectations: [] }, () => {});
+  await risky.run();
+  const icon = risky.elements.find(e => e.selector.includes('iconOnly'));
+  assert.ok(icon, 'the icon-only button was found');
+  assert.equal(icon!.verdict, 'skipped', 'an icon-only trash button is recognised from its class name');
+  assert.ok(!(await (await fetch(`${BASE}/__writes`)).json() as string[]).includes('DELETE /api/icondelete'), 'the icon-only delete button was never clicked');
+  console.log('4. extra clues are all read');
+  for (const id of ['clueTest', 'clueAction', 'clueCy', 'clueTitle', 'clueUse']) {
+    assert.equal(risky.elements.find(e => e.selector.includes(id))?.verdict, 'skipped', `${id} is recognised from its hidden clue`);
+  }
+  const written = await (await fetch(`${BASE}/__writes`)).json() as string[];
+  assert.ok(!written.some(w => /\/api\/clue\d/.test(w)), 'none of the hidden-clue buttons was clicked');
   console.log('ALL FEATURE CHECKS PASSED');
 } finally { demo.kill(); }

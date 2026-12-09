@@ -98,7 +98,8 @@ function signIn(p) {
       mk('Save my sign-in', 'primary', async () => { if (await call('/api/login/save', {})) { await load(); notify('Sign-in saved.', true); } }),
       mk('Cancel', '', async () => { if (await call('/api/login/cancel', {})) await load(); }));
   } else {
-    buttons.append(mk(p.signedIn ? 'Sign in again' : 'Open sign-in window', '', async () => { const s = await call('/api/login/start', { project: p.id }); if (s) { busy = s; drawProjects(); watch(); } }, !!busy.login));
+    buttons.append(mk(p.signedIn ? 'Sign in again' : 'Open sign-in window', '', async () => { const s = await call('/api/login/start', { project: p.id }); if (s) { busy = s; drawProjects(); watch(); } }, !!busy.login || session.windows === false));
+    if (session.windows === false) buttons.append(el('span', 'Sign-in windows need a screen. They work on your own computer only.', 'hint'));
   }
   box.append(buttons);
   return box;

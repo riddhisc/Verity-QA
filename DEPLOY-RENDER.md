@@ -11,6 +11,12 @@ The machine may be too small for Chromium; if tests crash, that is the likely ca
    If the log says "No open ports detected", also add `HOST` = `0.0.0.0` and `PUBLIC_HOST` = your address without `https://` (for example `verity-qa.onrender.com`).
 4. Deploy. Open the `https://....onrender.com` address, type any user name and your password.
 
+Render health check: `render.yaml` sets `healthCheckPath: /health`, which the app answers without sign-in. If you create the service by hand, set **Health Check Path** to `/health`.
+The image starts the app under `tini` (an init program), which is what Render needs for clean stops and redeploys.
+Render has one proxy in front of the app, so `TRUST_PROXY_HOPS` defaults to 1 there; you do not need to set it.
+Add `SESSION_SECRET` (a long random text) so sign-ins are signed with a key of your own. Sign-ins last 7 days; change that with `SESSION_DAYS`.
+For repeatable builds, create `package-lock.json` once with `npm install --package-lock-only` and commit it. The Dockerfile uses it automatically.
+
 Never share the address without the password set. Sign-in window and recording do not work on a server.
 
 ## Sign-in: every person has their own account
@@ -43,6 +49,10 @@ for many users, add your own email provider under Authentication > Emails > SMTP
 Settings > Developer settings > OAuth Apps > New OAuth App.
 Callback URL: `https://YOUR-NAME.onrender.com/auth/github/callback`. Generate a client secret.
 
+### GitHub accounts are kept by number
+A person's folder is named after their GitHub number (`github-<id>`), not their user name, so a renamed or reused name cannot take over someone else's data. People who signed in before have their old folder renamed automatically the next time they sign in. Find a GitHub id at `https://api.github.com/users/NAME` (the `id` field).
+Guests can scan public GitHub repositories only.
+
 ### Render environment variables
 | Name | Meaning |
 |---|---|
@@ -50,7 +60,9 @@ Callback URL: `https://YOUR-NAME.onrender.com/auth/github/callback`. Generate a 
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in (optional) |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub sign-in (optional) |
 | `OWNER_EMAILS` | Confirmed emails (Google or email accounts) that are owners, comma separated |
-| `ALLOWED_GITHUB_USERS` | GitHub user names that are owners, comma separated |
+| `ALLOWED_GITHUB_USERS` | GitHub user names **or numeric ids** that are owners, comma separated. Ids are safer because a user name can be renamed |
+| `SESSION_SECRET`, `SESSION_DAYS`, `TRUST_PROXY_HOPS` | Cookie signing key (set it), days a sign-in lasts (default 7), proxies in front of the app (1 on Render) |
+| `SITETESTER_DATA_KEY` | Optional. Encrypts saved site sign-ins on disk |
 | `OPEN_SIGNUP` | `1` lets anyone else sign in as a guest. Leave out to allow owners only |
 | `APP_PASSWORD` | Optional owner password (12+ characters) |
 | `SITETESTER_GUEST_DAILY_RUNS`, `SITETESTER_GUEST_MAX_PAGES`, `SITETESTER_GUEST_GITHUB_REPOS`, `SITETESTER_GUEST_GITHUB_SCANS`, `SITETESTER_MAX_CONCURRENT` | Optional limits |

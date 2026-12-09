@@ -18,7 +18,8 @@ let active = 0;
 const history = new Map<string, number[]>();
 
 /** Reserves a place for one test. Call the returned function when the test ends. */
-export function acquire(person: string, guest: boolean): () => void {
+export type Release = (() => void) & { refund: () => void };
+export function acquire(person: string, guest: boolean): Release {
   const now = Date.now();
   const recent = (history.get(person) ?? []).filter(t => now - t < 864e5);
   if (guest && recent.length >= GUEST.dailyRuns) {
@@ -28,7 +29,16 @@ export function acquire(person: string, guest: boolean): () => void {
   history.set(person, [...recent, now]);
   active++;
   let done = false;
-  return () => { if (!done) { done = true; active--; } };
+  const release = (() => { if (!done) { done = true; active--; } }) as Release;
+  // A test that never started (for example, the address was refused) must not use up the daily allowance.
+  release.refund = () => {
+    if (done) return; // already finished or refunded
+    release();
+    const list = history.get(person) ?? [];
+    const at = list.lastIndexOf(now);
+    if (at >= 0) history.set(person, [...list.slice(0, at), ...list.slice(at + 1)]);
+  };
+  return release;
 }
 
 const scans = new Map<string, number[]>();

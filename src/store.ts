@@ -1,10 +1,13 @@
 // Everything saved on disk lives in ./data (or SITETESTER_DATA). It is never committed to Git.
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { mkdir, readFile, writeFile, readdir, rm, chmod } from 'node:fs/promises';
+import { readdir, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Settings, Expectation } from './types.ts';
+import { readJson, withLock, writeAtomic } from './fsafe.ts';
+import { seal, unseal } from './secure.ts';
+import { readFile } from 'node:fs/promises';
 
 export const DATA = resolve(process.env.SITETESTER_DATA ?? fileURLToPath(new URL('../data', import.meta.url)));
 /** Each signed-in person works inside their own folder. Code run inside scope.run(folder, ...) reads and writes only there. */
@@ -20,6 +23,13 @@ const clamp = (v: unknown, min: number, max: number, fallback: number) => {
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
 };
 const lines = (v: unknown): string[] => (Array.isArray(v) ? v : String(v ?? '').split('\n')).map(s => String(s).trim()).filter(Boolean);
+/** Skip rules are limited so a long list cannot slow every test down. */
+function rules(v: unknown, what: string): string[] {
+  const list = lines(v);
+  if (list.length > 50) throw new Error(`Use at most 50 ${what}. You entered ${list.length}.`);
+  if (list.some(r => r.length > 300)) throw new Error(`Each of the ${what} can have at most 300 characters.`);
+  return list;
+}
 
 function expectations(v: unknown): Expectation[] {
   const list = typeof v === 'string' ? (v.trim() ? JSON.parse(v) : []) : (v ?? []);
@@ -42,50 +52,55 @@ export function settings(input: any): Settings {
     maxPages: clamp(input.maxPages, 1, 500, 50),
     maxDepth: clamp(input.maxDepth, 0, 10, 3),
     maxElements: clamp(input.maxElements, 1, 200, 30),
-    ignoreSelectors: lines(input.ignoreSelectors),
-    ignorePaths: lines(input.ignorePaths),
+    ignoreSelectors: rules(input.ignoreSelectors, 'elements to skip'),
+    ignorePaths: rules(input.ignorePaths, 'page paths to skip'),
     expectations: expectations(input.expectations),
     description: String(input.description ?? '').trim().slice(0, 1000),
     focusPages: lines(input.focusPages).map(s => s.slice(0, 300)).slice(0, 20),
   };
 }
 
-async function json<T>(file: string, fallback: T): Promise<T> {
-  if (!existsSync(file)) return fallback;
-  return JSON.parse(await readFile(file, 'utf8'));
-}
+const json = readJson;
 
 export const projects = () => json<Project[]>(join(root(), 'projects.json'), []);
 
 async function write(list: Project[]) {
-  await mkdir(root(), { recursive: true });
-  await writeFile(join(root(), 'projects.json'), JSON.stringify(list, null, 2));
+  await writeAtomic(join(root(), 'projects.json'), JSON.stringify(list, null, 2));
 }
+/** Changes to one person's project list happen one at a time, so two saves cannot overwrite each other. */
+const locked = <T>(job: () => Promise<T>) => withLock(`projects:${root()}`, job);
 
-export async function saveProject(input: any): Promise<Project> {
+export const saveProject = (input: any): Promise<Project> => locked(async () => {
   const name = String(input.name ?? '').trim();
   const id = slug(name);
   if (!id) throw new Error('Give the project a name');
   const project = { id, name, ...settings(input) };
   const list = await projects();
   const old = list.find(p => p.id === id);
+  // Two different names can make the same short id ("My Shop!" and "my-shop"). Do not let one silently replace the other.
+  if (old && old.name !== name) throw new Error(`A project with a very similar name already exists: ${old.name}`);
   // A saved login belongs to one site. Drop it if the address moves elsewhere.
   if (old && new URL(old.url).origin !== new URL(project.url).origin) await rm(sessionFile(id), { force: true });
   await write([...list.filter(p => p.id !== id), project].sort((a, b) => a.name.localeCompare(b.name)));
   return project;
-}
+});
 
-export async function deleteProject(id: string) {
+export const deleteProject = (id: string) => locked(async () => {
   await write((await projects()).filter(p => p.id !== id));
   await rm(sessionFile(id), { force: true });
-}
+});
 
 export const sessionFile = (id: string) => join(root(), 'sessions', `${slug(id)}.json`);
 
 export async function saveSession(id: string, state: unknown) {
-  await mkdir(join(root(), 'sessions'), { recursive: true, mode: 0o700 });
-  await writeFile(sessionFile(id), JSON.stringify(state), { mode: 0o600 });
-  await chmod(sessionFile(id), 0o600);
+  await writeAtomic(sessionFile(id), seal(JSON.stringify(state)), 0o600);
+}
+
+/** The saved sign-in for a project, ready to give to the browser, or undefined if there is none. */
+export async function loadSession(id: string | undefined): Promise<any | undefined> {
+  if (!id || !existsSync(sessionFile(id))) return undefined;
+  const text = unseal(await readFile(sessionFile(id), 'utf8'));
+  try { return JSON.parse(text); } catch { throw new Error('The saved sign-in is damaged. Sign in again from Settings.'); }
 }
 
 const runDir = (key: string) => join(root(), 'runs', slug(key));
@@ -109,10 +124,8 @@ function metaOf(run: any): RunMeta {
 }
 
 export async function saveRun(key: string, id: string, run: unknown) {
-  await mkdir(runDir(key), { recursive: true });
-  await writeFile(join(runDir(key), `${id}.json`), JSON.stringify(run));
-  await mkdir(dirname(metaFile(key, id)), { recursive: true });
-  await writeFile(metaFile(key, id), JSON.stringify(metaOf(run)));
+  await writeAtomic(join(runDir(key), `${id}.json`), JSON.stringify(run));
+  await writeAtomic(metaFile(key, id), JSON.stringify(metaOf(run)));
   for (const old of (await runIds(key)).slice(KEEP_RUNS)) await deleteRun(key, old);
 }
 
@@ -135,8 +148,7 @@ export async function history(limit = 200): Promise<RunMeta[]> {
       const run = await loadRun<any>(key, id);
       if (!run) continue;
       meta = metaOf(run);
-      await mkdir(dirname(metaFile(key, id)), { recursive: true });
-      await writeFile(metaFile(key, id), JSON.stringify(meta));
+      await writeAtomic(metaFile(key, id), JSON.stringify(meta));
     }
     out.push(meta);
   }

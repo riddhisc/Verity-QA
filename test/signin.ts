@@ -14,7 +14,8 @@ const fake = createServer((req, res) => {
       res.end(JSON.stringify(client_secret === 'secret' && people[code] ? { access_token: `tok-${code}` } : { error: 'bad_verification_code' }));
     });
   } else if (url.pathname === '/user') {
-    res.end(JSON.stringify({ login: people[String(req.headers.authorization).replace('Bearer tok-', '')] }));
+    const login = people[String(req.headers.authorization).replace('Bearer tok-', '')];
+    res.end(JSON.stringify({ login, id: 1000 + String(login).length })); // any fixed number will do for the fake
   } else res.writeHead(404).end('{}');
 });
 await new Promise<void>(done => fake.listen(4555, '127.0.0.1', done));
@@ -59,7 +60,9 @@ try {
   assert.match(ok.cookies.join(), /vqa_session=[^;]+; .*HttpOnly.*SameSite=Lax.*Secure/);
   const cookie = jar(ok);
   assert.equal((await call('/', { cookie })).code, 200);
-  assert.deepEqual(JSON.parse((await call('/api/session', { cookie })).text), { passwordProtected: true, user: 'friend', role: 'owner' });
+  const { windows, ...session } = JSON.parse((await call('/api/session', { cookie })).text);
+  assert.deepEqual(session, { passwordProtected: true, user: 'friend', role: 'owner' });
+  assert.equal(typeof windows, 'boolean');
   // A forged or edited session is refused.
   const [payload, mac] = cookie.replace('vqa_session=', '').split('.');
   const forged = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(payload, 'base64url').toString()), k: 'owner' })).toString('base64url');

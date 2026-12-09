@@ -1,9 +1,11 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readFile } from 'node:fs/promises';
-import { chromium, type Browser, type BrowserContext } from 'playwright';
+import { readJson, withLock, writeAtomic } from './fsafe.ts';
+import type { Browser, BrowserContext } from 'playwright';
 import type { Crawler } from './crawler.ts';
 import { prepare, type Job } from './runner.ts';
 import * as store from './store.ts';
@@ -11,6 +13,10 @@ import { createGithub } from './github-api.ts';
 import { createScripts } from './scripts-api.ts';
 import * as limits from './limits.ts';
 import { assertPublicUrl } from './netguard.ts';
+import { addressOf, Limiter } from './ratelimit.ts';
+import { launch as launchBrowser } from './browser.ts';
+import { canOpenWindows, NO_WINDOWS } from './display.ts';
+import { encryptionOn, reencryptAll } from './secure.ts';
 import { toHtml, type Run } from './report.ts';
 import { VIEWPORTS, type Speed, type ViewportName } from './types.ts';
 
@@ -65,44 +71,90 @@ interface Account { key: string; label: string; owner: boolean }
 const OWNER: Account = { key: 'owner', label: 'owner', owner: true };
 const dirOf = (a: Account) => a.key === 'owner' ? store.DATA : join(store.DATA, 'users', a.key);
 
-const SESSION_DAYS = 7;
+// How long a sign-in lasts. Change it with SESSION_DAYS (1 to 90).
+const SESSION_DAYS = Math.min(90, Math.max(1, Number(process.env.SESSION_DAYS ?? 7) || 7));
 // Email-only setups have no private secret of their own, so sessions use a random one (people sign in again after a restart).
 const SESSION_SECRET = process.env.SESSION_SECRET || (PASSWORD || GH_SECRET || G_SECRET ? '' : randomBytes(32).toString('hex'));
 const sessionKey = createHash('sha256').update(`verity-qa-session:${PASSWORD}:${GH_SECRET}:${G_SECRET}:${SESSION_SECRET}`).digest();
 const sign = (text: string) => createHmac('sha256', sessionKey).update(text).digest('hex');
+/** Whether this person is an owner right now. It is checked on every request from the current settings, never from the cookie. */
+function isOwner(key: string, label: string): boolean {
+  if (key === 'owner') return PASSWORD !== '';
+  if (key.startsWith('github-')) return OWNER_GITHUB.includes(label.toLowerCase()) || OWNER_GITHUB.includes(key.slice(7));
+  return OWNER_EMAILS.includes(label.toLowerCase());
+}
+// Signed-out sessions are remembered here (and in a file) until they would have expired anyway.
+const revokedFile = join(store.DATA, 'revoked-sessions.json');
+let revoked: Record<string, number> = await readJson(revokedFile, {});
+const prune = () => { for (const [id, until] of Object.entries(revoked)) if (until < Date.now()) delete revoked[id]; };
+prune();
+const revoke = (id: string, until: number) => withLock('revoked-sessions', async () => {
+  prune(); revoked[id] = until;
+  await writeAtomic(revokedFile, JSON.stringify(revoked));
+});
 /** The session cookie says who signed in and until when; it cannot be forged without the server's secrets. */
 const makeSession = (a: Account) => {
-  const payload = Buffer.from(JSON.stringify({ k: a.key, l: a.label, o: a.owner, e: Date.now() + SESSION_DAYS * 864e5 })).toString('base64url');
+  const payload = Buffer.from(JSON.stringify({ k: a.key, l: a.label, i: randomBytes(12).toString('hex'), e: Date.now() + SESSION_DAYS * 864e5 })).toString('base64url');
   return `${payload}.${sign(payload)}`;
 };
-function accountOf(value: string): Account | null {
+function sessionOf(value: string): { account: Account; id: string; until: number } | null {
   const [payload = '', mac = ''] = value.split('.');
   const good = Buffer.from(sign(payload));
   const given = Buffer.from(mac);
   if (!payload || good.length !== given.length || !timingSafeEqual(good, given)) return null;
   try {
     const s = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    if (!(s.e > Date.now()) || !/^(owner|(google|github|supabase)-[a-z0-9_-]{1,64})$/.test(s.k)) return null;
-    return { key: s.k, label: String(s.l).slice(0, 120), owner: s.o === true };
+    if (!(s.e > Date.now()) || !/^[a-f0-9]{24}$/.test(String(s.i)) || revoked[s.i] !== undefined) return null;
+    if (!/^(owner|(google|github|supabase)-[a-z0-9_-]{1,64})$/.test(s.k)) return null;
+    const label = String(s.l).slice(0, 120);
+    if (s.k === 'owner' && PASSWORD === '') return null;
+    return { account: { key: s.k, label, owner: isOwner(s.k, label) }, id: s.i, until: s.e };
   } catch { return null; }
 }
+const accountOf = (value: string) => sessionOf(value)?.account ?? null;
 const cookie = (req: IncomingMessage, name: string) =>
   (req.headers.cookie ?? '').split(';').map(c => c.trim().split('=')).find(([k]) => k === name)?.[1] ?? '';
-// Stops guessing: at most 10 wrong passwords in 10 minutes, for everyone.
-let failures: number[] = [];
-/** Who is making this request, or null when they must sign in. */
-function who(req: IncomingMessage): Account | null {
+// How many proxies sit in front of this server. Render has one. With 0, the address a request really came from is used.
+const hopsSetting = process.env.TRUST_PROXY_HOPS;
+const TRUST_PROXY_HOPS = hopsSetting !== undefined && hopsSetting.trim() !== '' ? Math.max(0, Math.floor(Number(hopsSetting)) || 0) : (onRender ? 1 : 0);
+/** The one place that decides which address a visitor has. Every rate limit uses it. */
+const clientAddress = (req: IncomingMessage) => addressOf(req.socket.remoteAddress, req.headers['x-forwarded-for'], TRUST_PROXY_HOPS);
+// Stops guessing: at most 10 wrong passwords in 10 minutes from one address. A much higher ceiling for everyone together
+// only raises an alarm if many addresses are guessing at once. It must stay high so strangers cannot lock the owner out.
+const wrongPasswords = new Limiter(10);
+const CEILING = Math.max(1, Math.floor(Number(process.env.SITETESTER_GLOBAL_FAIL_CEILING ?? 200)) || 200);
+const allWrongPasswords = new Limiter(CEILING);
+const passwordLocked = (address: string) => wrongPasswords.blocked(address) || allWrongPasswords.blocked('everyone');
+function passwordFailed(address: string) {
+  wrongPasswords.fail(address);
+  allWrongPasswords.fail('everyone');
+  if (allWrongPasswords.count('everyone') === CEILING) console.warn(`Verity-QA: ${CEILING} wrong passwords in 10 minutes from many addresses. Password sign-in is paused for a while.`);
+}
+const TOO_MANY_PASSWORDS = 'Too many wrong passwords. Try again in 10 minutes.';
+/** Who is making this request, null when they must sign in, or 'limited' when this address has guessed too often. */
+function who(req: IncomingMessage): Account | null | 'limited' {
   if (!AUTH_ON) return OWNER;
   const known = accountOf(cookie(req, 'vqa_session'));
   if (known) return known;
   if (PASSWORD === '') return null;
   const [scheme, encoded = ''] = (req.headers.authorization ?? '').split(' ');
+  if (scheme !== 'Basic') return null;
+  const address = clientAddress(req);
+  if (passwordLocked(address)) return 'limited';
   const given = Buffer.from(encoded, 'base64').toString('utf8');
   const colon = given.indexOf(':');
-  return scheme === 'Basic' && colon >= 0 && timingSafeEqual(digest(given.slice(colon + 1)), digest(PASSWORD)) ? OWNER : null;
+  if (colon >= 0 && timingSafeEqual(digest(given.slice(colon + 1)), digest(PASSWORD))) return OWNER;
+  passwordFailed(address);
+  return null;
 }
 const esc = (v: string) => v.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const NOT_FOR_GUESTS = 'This is not available for guest accounts.';
+
+/** One-time move: people who signed in before had a folder named after their login. Keep their projects and history. */
+async function moveOldGithubFolder(login: string, key: string) {
+  const old = join(store.DATA, 'users', `github-${login}`), now = join(store.DATA, 'users', key);
+  if (existsSync(old) && !existsSync(now)) await rename(old, now).catch(() => {});
+}
 
 async function githubAccount(code: string, redirect: string): Promise<Account | null> {
   const token = await (await fetch(`${OAUTH_BASE}/login/oauth/access_token`, {
@@ -114,9 +166,13 @@ async function githubAccount(code: string, redirect: string): Promise<Account | 
   const me = await (await fetch(`${API_BASE}/user`, {
     signal: AbortSignal.timeout(15_000),
     headers: { authorization: `Bearer ${token.access_token}`, accept: 'application/vnd.github+json', 'user-agent': 'verity-qa' },
-  })).json() as { login?: string };
+  })).json() as { login?: string; id?: number };
   const login = String(me.login ?? '').toLowerCase();
-  return /^[a-z0-9-]{1,39}$/.test(login) ? { key: `github-${login}`, label: login, owner: OWNER_GITHUB.includes(login) } : null;
+  // The number never changes, but a login name can be renamed or given to someone else. The folder is named by the number.
+  if (!/^[a-z0-9-]{1,39}$/.test(login) || !Number.isSafeInteger(me.id) || (me.id as number) <= 0) return null;
+  const key = `github-${me.id}`;
+  await moveOldGithubFolder(login, key);
+  return { key, label: login, owner: isOwner(key, login) };
 }
 
 async function googleAccount(code: string, redirect: string): Promise<Account | null> {
@@ -159,15 +215,8 @@ function friendly(data: any): string {
 }
 // At most 20 sign-in, sign-up or reset requests per 10 minutes from one address (a test can change the number).
 const MAX_TRIES = Math.max(1, Number(process.env.SITETESTER_AUTH_TRIES ?? 20) || 20);
-const tries = new Map<string, number[]>();
-function allowTry(ip: string): boolean {
-  const now = Date.now();
-  const recent = (tries.get(ip) ?? []).filter(t => now - t < 600_000);
-  if (tries.size > 5000) tries.clear();
-  if (recent.length >= MAX_TRIES) { tries.set(ip, recent); return false; }
-  tries.set(ip, [...recent, now]);
-  return true;
-}
+const authTries = new Limiter(MAX_TRIES);
+const allowTry = (address: string) => authTries.hit(address);
 
 const PROVIDERS: Record<string, { on: boolean; id: string; authorize: string; scope: string }> = {
   github: { on: GITHUB_LOGIN, id: GH_ID, authorize: `${OAUTH_BASE}/login/oauth/authorize`, scope: '' },
@@ -253,12 +302,13 @@ async function buildJobs(input: any, guest: boolean): Promise<Job[]> {
         focusPages: (t.settings.focusPages ?? []).slice(0, 5) };
     }
   }
+  const states = new Map(await Promise.all(targets.map(async t => [t.project, await store.loadSession(t.project)] as const)));
   return targets.flatMap(t => viewports.map(viewport => ({
     name: t.name, project: t.project,
     options: {
       ...t.settings, viewport, speed: speedOf(input.speed), mode: input.mode === 'full' ? 'full' as const : 'dry' as const,
       testElements: input.testElements !== false, publicOnly: guest || undefined,
-      storageState: t.project && existsSync(store.sessionFile(t.project)) ? store.sessionFile(t.project) : undefined,
+      storageState: states.get(t.project),
     },
   })));
 }
@@ -288,7 +338,7 @@ async function startLogin(st: Live, id: string) {
   const project = (await store.projects()).find(p => p.id === id);
   if (!project) throw new Error('Save the project first');
   if (st.login) throw new Error('A sign-in window is already open');
-  const browser = await chromium.launch({ headless: process.env.SITETESTER_HEADLESS_LOGIN === '1' });
+  const browser = await launchBrowser({ headless: process.env.SITETESTER_HEADLESS_LOGIN === '1' });
   try {
     const context = await browser.newContext();
     st.login = { project: id, browser, context };
@@ -322,12 +372,33 @@ const files: Record<string, [string, string]> = {
   '/settings.js': ['settings.js', 'text/javascript; charset=utf-8'],
 };
 
-createServer(async (req, res) => {
+/** Sent with every response. Pages load only their own scripts and styles, and cannot be shown inside another site. */
+export const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; "
+  + "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+/** The downloaded report may include screenshots and its own style block, but no scripts and no network. */
+export const REPORT_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; sandbox";
+
+/** Answers "is the server up?" for hosting checks. It shows no data. At most 60 questions a minute from one address. */
+const healthChecks = new Limiter(60, 60_000);
+
+const server = createServer(async (req, res) => {
+  res.setHeader('content-security-policy', CSP);
+  res.setHeader('x-content-type-options', 'nosniff');
+  res.setHeader('referrer-policy', 'no-referrer');
+  res.setHeader('x-frame-options', 'DENY');
+  res.setHeader('permissions-policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+  res.setHeader('cross-origin-opener-policy', 'same-origin');
   const json = (code: number, data: unknown) => {
     res.writeHead(code, { 'content-type': 'application/json' });
     res.end(JSON.stringify(data));
   };
   try {
+    // Open to any Host name and to people who are not signed in, because hosting checks cannot sign in.
+    if (req.method === 'GET' && (req.url ?? '').split('?')[0] === '/health') {
+      if (!healthChecks.hit(clientAddress(req))) return json(429, { error: 'Too many requests' });
+      res.setHeader('cache-control', 'no-store');
+      return json(200, { ok: true });
+    }
     // Only this computer's own dashboard, or the configured public address, may use the tool.
     const hosts = [`localhost:${PORT}`, `127.0.0.1:${PORT}`];
     const host = req.headers.host ?? '';
@@ -336,14 +407,16 @@ createServer(async (req, res) => {
     const { pathname: path, searchParams } = new URL(req.url ?? '/', 'http://localhost');
     const origin = isPublic ? `https://${host}` : `http://${host}`;
     const secure = isPublic ? '; Secure' : '';
+    // HTTPS-only is promised only on the real public address, never on localhost.
+    if (isPublic) res.setHeader('strict-transport-security', 'max-age=15552000');
 
     if (PASSWORD !== '' && req.method === 'POST' && path === '/api/login') {
       if (req.headers.origin && req.headers.origin !== origin) return json(403, { error: 'Forbidden' });
-      failures = failures.filter(t => Date.now() - t < 600_000);
-      if (failures.length >= 10) return json(429, { error: 'Too many wrong passwords. Try again in 10 minutes.' });
+      const address = clientAddress(req);
+      if (passwordLocked(address)) return json(429, { error: TOO_MANY_PASSWORDS });
       const input = await body(req);
       if (typeof input.password !== 'string' || !timingSafeEqual(digest(input.password), digest(PASSWORD))) {
-        failures.push(Date.now());
+        passwordFailed(address);
         return json(401, { error: 'Wrong password' });
       }
       res.setHeader('set-cookie', `vqa_session=${makeSession(OWNER)}; Max-Age=${SESSION_DAYS * 86400}; Path=/; HttpOnly; SameSite=Lax${secure}`);
@@ -352,8 +425,7 @@ createServer(async (req, res) => {
     if (AUTH_ON && path === '/auth/options') return json(200, { github: GITHUB_LOGIN, google: GOOGLE_LOGIN, email: EMAIL_LOGIN, password: PASSWORD !== '', open: OPEN_SIGNUP });
     if (EMAIL_LOGIN && req.method === 'POST' && path.startsWith('/api/auth/')) {
       if (req.headers.origin && req.headers.origin !== origin) return json(403, { error: 'Forbidden' });
-      const ip = String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '').split(',')[0].trim();
-      if (!allowTry(ip)) return json(429, { error: 'Too many attempts. Wait a few minutes and try again.' });
+      if (!allowTry(clientAddress(req))) return json(429, { error: 'Too many attempts. Wait a few minutes and try again.' });
       const input = await body(req);
       const email = String(input.email ?? '').trim().toLowerCase();
       const password = String(input.password ?? '');
@@ -419,7 +491,7 @@ createServer(async (req, res) => {
       }
       const page = (code: number, message: string) => {
         res.writeHead(code, { 'content-type': 'text/html; charset=utf-8' });
-        res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in · Verity-QA</title><link rel="stylesheet" href="/style.css"><body style="display:grid;place-items:center;min-height:100vh;padding:24px"><div style="max-width:420px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:32px"><h1 style="font-size:22px">Could not sign you in</h1><p class="hint" style="margin:10px 0 20px">${message}</p><a href="/login">Back to sign in</a></div>`);
+        res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in · Verity-QA</title><link rel="stylesheet" href="/style.css"><body class="message-page"><div class="message-card"><h1>Could not sign you in</h1><p class="hint">${message}</p><a href="/login">Back to sign in</a></div>`);
       };
       const given = searchParams.get('state') ?? '';
       const expected = cookie(req, 'vqa_state');
@@ -442,6 +514,7 @@ createServer(async (req, res) => {
     const open: Record<string, [string, string]> = {
       '/login': ['login.html', 'text/html; charset=utf-8'], '/login.js': ['login.js', 'text/javascript; charset=utf-8'],
       '/reset': ['reset.html', 'text/html; charset=utf-8'], '/reset.js': ['reset.js', 'text/javascript; charset=utf-8'],
+      '/login.css': ['login.css', 'text/css; charset=utf-8'], '/reset.css': ['reset.css', 'text/css; charset=utf-8'],
       '/style.css': files['/style.css'],
     };
     if (AUTH_ON && open[path]) {
@@ -450,6 +523,7 @@ createServer(async (req, res) => {
       return res.end(await readFile(new URL(`../public/${page[0]}`, import.meta.url)));
     }
     const me = who(req);
+    if (me === 'limited') return json(429, { error: TOO_MANY_PASSWORDS });
     if (!me) {
       if (req.method === 'GET' && !path.startsWith('/api/')) { res.writeHead(302, { location: '/login' }); return res.end(); }
       return json(401, { error: 'Sign in required' });
@@ -457,16 +531,16 @@ createServer(async (req, res) => {
     const guest = !me.owner;
     const st = liveOf(me.key);
     if (path === '/api/session') {
-      return json(200, { passwordProtected: AUTH_ON, user: me.label, role: guest ? 'guest' : 'owner', limits: guest ? limits.GUEST : undefined });
+      return json(200, { passwordProtected: AUTH_ON, user: me.label, role: guest ? 'guest' : 'owner', limits: guest ? limits.GUEST : undefined, windows: canOpenWindows() });
     }
     // From here on, everything this person reads or saves stays in their own folder.
     await store.scope.run(dirOf(me), async () => {
-    if (path === '/api/session') return json(200, { passwordProtected: AUTH_ON, user: sessionUser(cookie(req, 'vqa_session')) });
-
     if (req.method === 'POST') {
       if (req.headers.origin && req.headers.origin !== origin) return json(403, { error: 'Forbidden' });
       if (!req.headers['content-type']?.startsWith('application/json')) return json(415, { error: 'Send JSON' });
       if (path === '/api/logout') {
+        const current = sessionOf(cookie(req, 'vqa_session'));
+        if (current) await revoke(current.id, current.until);
         res.setHeader('set-cookie', `vqa_session=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax${secure}`);
         return json(200, {});
       }
@@ -475,8 +549,9 @@ createServer(async (req, res) => {
         const action = path.slice('/api/github/'.length);
         if (guest && action === 'start') {
           limits.useScan(me.key);
-          input = { ...input, includeForks: false, maxRepos: Math.min(Number(input.maxRepos) || limits.GUEST.githubMaxRepos, limits.GUEST.githubMaxRepos) };
+          input = { ...input, includeForks: false, publicOnly: true, maxRepos: Math.min(Number(input.maxRepos) || limits.GUEST.githubMaxRepos, limits.GUEST.githubMaxRepos) };
         }
+        if (!guest) input = { ...input, publicOnly: false };
         return json(200, toolsOf(me.key).github.githubAction(action, input));
       }
       if (path.startsWith('/api/script/')) return guest ? json(403, { error: NOT_FOR_GUESTS }) : json(200, await toolsOf(me.key).scripts.scriptAction(path.slice('/api/script/'.length), input));
@@ -486,7 +561,7 @@ createServer(async (req, res) => {
         const release = limits.acquire(me.key, guest);
         st.running = true; st.cancelled = false; st.crawler = null; st.reports = [];
         let jobs: Job[];
-        try { jobs = await buildJobs(input, guest); } catch (e) { st.running = false; release(); throw e; }
+        try { jobs = await buildJobs(input, guest); } catch (e) { st.running = false; release.refund(); throw e; }
         const timer = guest ? setTimeout(() => {
           st.cancelled = true; st.crawler?.stop();
           broadcast(st, 'log', `Stopped: tests for guest accounts last at most ${limits.GUEST.maxMinutes} minutes.`);
@@ -511,7 +586,7 @@ createServer(async (req, res) => {
       }
       else if (path === '/api/projects/delete') { await store.deleteProject(String(input.id)); return json(200, {}); }
       else if (path === '/api/runs/delete') { await store.deleteRun(String(input.key ?? ''), String(input.id ?? '')); return json(200, {}); }
-      else if (path === '/api/login/start') await startLogin(st, String(input.project));
+      else if (path === '/api/login/start') { if (!canOpenWindows()) throw new Error(NO_WINDOWS); await startLogin(st, String(input.project)); }
       else if (path === '/api/login/save') await finishLogin(st, true);
       else if (path === '/api/login/cancel') await finishLogin(st, false);
       else return json(404, { error: 'Not found' });
@@ -531,11 +606,13 @@ createServer(async (req, res) => {
       const run = await store.loadRun<Run>(searchParams.get('key') ?? '', searchParams.get('id') ?? '');
       if (!run) return json(404, { error: 'No such report' });
       const html = searchParams.get('format') === 'html';
+      const content = html ? toHtml(run) : JSON.stringify(run, null, 2); // build first, so a broken report gives an error page and not half a download
+      if (html) res.setHeader('content-security-policy', REPORT_CSP);
       res.writeHead(200, {
         'content-type': html ? 'text/html; charset=utf-8' : 'application/json',
         'content-disposition': `attachment; filename="report-${run.key}-${run.viewport}.${html ? 'html' : 'json'}"`,
       });
-      return res.end(html ? toHtml(run) : JSON.stringify(run, null, 2));
+      return res.end(content);
     }
     if (path === '/api/events') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
@@ -558,6 +635,34 @@ createServer(async (req, res) => {
     res.end(content);
     });
   } catch (e) {
-    json(400, { error: (e as Error).message.split('\n')[0] });
+    if (res.headersSent) res.end(); // the reply has already started, so all that is left is to close it
+    else json(400, { error: (e as Error).message.split('\n')[0] });
   }
-}).listen(PORT, HOST, () => console.log(`Verity-QA running at http://localhost:${PORT}`));
+});
+server.listen(PORT, HOST, () => console.log(`Verity-QA running at http://localhost:${PORT}`));
+
+// With a data key set, make sure every saved sign-in uses the current key (this also finishes a key change).
+if (encryptionOn()) void reencryptAll(store.DATA).then(n => console.log(`Verity-QA: ${n} saved sign-in(s) are encrypted.`));
+
+// Shut down cleanly when the host asks (a new deploy, a restart): stop taking visitors, stop tests, close every browser.
+let closing = false;
+async function shutDown(signal: string) {
+  if (closing) return;
+  closing = true;
+  console.log(`Verity-QA: ${signal} received. Shutting down.`);
+  const force = setTimeout(() => process.exit(1), 10_000);
+  force.unref();
+  server.close();
+  server.closeAllConnections?.();
+  for (const live of lives.values()) {
+    live.cancelled = true;
+    live.crawler?.stop();
+    await live.login?.browser.close().catch(() => {});
+  }
+  for (const t of tools.values()) await t.scripts.shutdown().catch(() => {});
+  process.exit(0);
+}
+process.on('SIGTERM', () => void shutDown('SIGTERM'));
+process.on('SIGINT', () => void shutDown('SIGINT'));
+// A forgotten error in one request must not take the whole server down for everyone.
+process.on('unhandledRejection', reason => console.error('Verity-QA: unhandled error:', reason instanceof Error ? reason.stack ?? reason.message : reason));

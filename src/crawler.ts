@@ -1,8 +1,9 @@
-import { isPublicHost } from './netguard.ts';
-import { chromium, type Browser, type Page, type CDPSession } from 'playwright';
+import { isPublicHost, pinPublicHost } from './netguard.ts';
+import { launch as launchBrowser } from './browser.ts';
+import type { Browser, Page, CDPSession } from 'playwright';
 import { VIEWPORTS, type Options, type PageResult, type ElementResult, type Speed, type Emit } from './types.ts';
 import { isRisky, isIgnoredPath } from './safety.ts';
-import { testElements, testExpectations } from './interact.ts';
+import { testElements, testExpectations, reportUnmatchedExpectations } from './interact.ts';
 import { buildPerfReport, fmtSeconds, type PerfSample } from './perf.ts';
 import type { ResourceTiming } from './types.ts';
 
@@ -158,7 +159,9 @@ export class Crawler {
   async launch(): Promise<URL | null> {
     const start = normalise(this.opts.url, this.opts.url);
     if (!start) throw new Error('Enter a full http:// or https:// address');
-    this.browser = await chromium.launch({ args: process.env.SITETESTER_NO_SANDBOX === '1' ? ['--no-sandbox'] : [] });
+    // For a guest, use the address checked just now for the start site, so it cannot change to a private one afterwards.
+    const pin = this.opts.publicOnly ? await pinPublicHost(start.hostname) : undefined;
+    this.browser = await launchBrowser({ guest: !!this.opts.publicOnly, pin });
       if (this.stopped) return null;
       const context = await this.browser.newContext({
         ...VIEWPORTS[this.opts.viewport], storageState: this.opts.storageState,
@@ -258,6 +261,7 @@ export class Crawler {
         if (r.status !== 'pending') continue;
         await this.test(r);
       }
+      if (!this.stopped) reportUnmatchedExpectations(this);
       const { external, depth, limit } = this.notFollowed;
       if (external.size + depth.size + limit.size) {
         this.log(`Not followed: ${external.size} external, ${depth.size} beyond the depth limit, ${limit.size} beyond the page limit`);
@@ -265,7 +269,7 @@ export class Crawler {
     } catch (e) {
       if (!this.stopped) throw e;
     } finally {
-      await this.browser.close().catch(() => {});
+      await this.browser?.close().catch(() => {});
     }
   }
 

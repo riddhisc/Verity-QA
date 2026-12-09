@@ -1,3 +1,6 @@
+import type { BrowserContextOptions } from 'playwright';
+/** A saved sign-in, as the browser wants it. */
+export type StorageState = Exclude<BrowserContextOptions['storageState'], string | undefined>;
 export type Status = 'pending' | 'testing' | 'passed' | 'warning' | 'failed' | 'skipped';
 export type Verdict = 'working' | 'broken' | 'no-effect' | 'not-verified' | 'skipped';
 export type Speed = 'slow' | 'normal' | 'fast';
@@ -22,7 +25,7 @@ export interface Settings {
   focusPages?: string[];
 }
 export interface Options extends Settings {
-  speed: Speed; mode: Mode; testElements: boolean; viewport: ViewportName; storageState?: string;
+  speed: Speed; mode: Mode; testElements: boolean; viewport: ViewportName; storageState?: StorageState;
   /** Guest accounts: refuse any request to a private or internal address. */
   publicOnly?: boolean;
 }
@@ -65,5 +68,7 @@ export interface PageResult {
 export interface ElementResult {
   id: number; pageId: number; url: string; kind: string; label: string; selector: string;
   verdict: Verdict; detail: string; steps: string[]; shot?: string;
+  /** Survives small page changes (id, test id, name, role and label), so runs can be compared fairly. Old runs do not have it. */
+  stableKey?: string;
 }
 export type Emit = (type: string, data: unknown) => void;

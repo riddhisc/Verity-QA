@@ -5,15 +5,13 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Options } from '../src/types.ts';
+import { BASE, demo } from './demo.ts';
 
 const temp = mkdtempSync(join(tmpdir(), 'sitetester-'));
 process.env.SITETESTER_DATA = temp;
 const { prepare } = await import('../src/runner.ts');
 const { toHtml } = await import('../src/report.ts');
 
-const BASE = 'http://localhost:4100';
-const demo = spawn(process.execPath, ['demo/site.mjs'], { stdio: ['ignore', 'pipe', 'inherit'] });
-await new Promise(resolve => demo.stdout.once('data', resolve));
 const writes = async (): Promise<string[]> => (await fetch(`${BASE}/__writes`)).json();
 
 const options: Options = {
@@ -67,9 +65,9 @@ try {
   console.log('3. comparison');
   const again = await go({ ...controls, maxPages: 1 });
   const third = await go({ ...controls, maxPages: 1, ignoreSelectors: ['.skip-me', '#throws'] });
-  assert.ok(again.run.comparison!.stillBroken.some(k => k.includes('#throws')));
-  assert.ok(third.run.comparison!.notRetested.some(k => k.includes('#throws')), 'ignored item must not count as fixed');
-  assert.ok(!third.run.comparison!.fixed.some(k => k.includes('#throws')));
+  assert.ok(again.run.comparison!.stillBroken.some(k => k.includes('id:throws')));
+  assert.ok(third.run.comparison!.notRetested.some(k => k.includes('id:throws')), 'ignored item must not count as fixed');
+  assert.ok(!third.run.comparison!.fixed.some(k => k.includes('id:throws')));
 
   console.log('4. full mode');
   const full = await go({ ...controls, maxPages: 1, mode: 'full' });

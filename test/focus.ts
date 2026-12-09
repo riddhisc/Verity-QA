@@ -4,10 +4,8 @@ import { spawn } from 'node:child_process';
 import { prepare } from '../src/runner.ts';
 import { settings } from '../src/store.ts';
 import { toHtml } from '../src/report.ts';
+import { BASE, demo } from './demo.ts';
 
-const BASE = 'http://localhost:4100';
-const demo = spawn(process.execPath, ['demo/site.mjs'], { stdio: ['ignore', 'pipe', 'inherit'] });
-await new Promise(r => demo.stdout.once('data', r));
 try {
   // The settings keep and limit what was typed.
   const typed = settings({ url: BASE, description: '  Demo shop  ', focusPages: `/about\n\n/shop\n${'x'.repeat(400)}` });

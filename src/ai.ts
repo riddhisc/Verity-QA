@@ -1,7 +1,8 @@
 // Turns a description into steps using a model running on this computer through Ollama.
-import { chromium } from 'playwright';
 import { ACTIONS, PASSWORD, validate, type Step } from './steps.ts';
 import { HELPERS } from './inpage.ts';
+import { launch as launchBrowser } from './browser.ts';
+import type { StorageState } from './types.ts';
 
 export function ollamaUrl(): string {
   const url = new URL(process.env.OLLAMA_URL ?? 'http://127.0.0.1:11434');
@@ -20,8 +21,8 @@ export async function models(): Promise<string[]> {
 export interface Control { page: string; selector: string; label: string; kind: string }
 
 /** Reads the real buttons, fields and headings from the start page and a few pages it links to. Only visits, never clicks. */
-export async function readSite(url: string, storageState?: string): Promise<Control[]> {
-  const browser = await chromium.launch({ args: process.env.SITETESTER_NO_SANDBOX === '1' ? ['--no-sandbox'] : [] });
+export async function readSite(url: string, storageState?: StorageState): Promise<Control[]> {
+  const browser = await launchBrowser();
   try {
     const context = await browser.newContext({ storageState, serviceWorkers: 'block' });
     await context.route('**/*', r => ['GET', 'HEAD', 'OPTIONS'].includes(r.request().method()) ? r.fallback() : r.abort());

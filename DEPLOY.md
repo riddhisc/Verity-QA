@@ -31,6 +31,15 @@ Start it:
 Open `https://your-name.duckdns.org`. The browser asks for a user name and password:
 type any user name, then your password. The certificate can take a minute the first time.
 
+## Behind a proxy
+Caddy is one proxy in front of the app, so `compose.yaml` already sets `TRUST_PROXY_HOPS: "1"` for the app.
+
+With the wrong number, wrong-password limits either see everyone as one address (too many) or can be dodged with a fake `X-Forwarded-For` header (too few). If you add another proxy in front of Caddy (for example a CDN), use 2.
+Also set `SESSION_SECRET` to a long random text so sign-ins stay valid and are signed with a key of your own.
+
+The app answers `GET /health` with `{"ok":true}`; the Docker image checks it automatically.
+Builds use `package-lock.json` when it exists. Create it once on your computer with `npm install --package-lock-only` and commit it.
+
 ## Everyday commands
     sudo docker compose logs -f                      # see what is happening (Ctrl+C to leave)
     git pull && sudo docker compose up -d --build    # update after you push changes

@@ -6,6 +6,7 @@ import { generate, models, readSite } from './ai.ts';
 import { scriptRunner } from './script-runner.ts';
 import { validate, toScript, type Step } from './steps.ts';
 import * as store from './store.ts';
+import { canOpenWindows, NO_WINDOWS } from './display.ts';
 
 /** Each signed-in person gets their own copy of this state. */
 export function createScripts() {
@@ -34,8 +35,7 @@ const address = (v: unknown) => {
 async function sessionFor(url: string, id: unknown) {
   const project = (await store.projects()).find(p => p.id === id);
   if (!project || new URL(project.url).origin !== new URL(url).origin) return undefined;
-  const file = store.sessionFile(project.id);
-  return existsSync(file) ? file : undefined;
+  return store.loadSession(project.id);
 }
 
 function scriptEvents(req: IncomingMessage, res: ServerResponse) {
@@ -63,6 +63,7 @@ async function scriptAction(action: string, input: any): Promise<unknown> {
   const url = address(input.url);
   if (action === 'export') return { script: toScript(url, validate(input.steps, url)) };
   if (action === 'record/start') {
+    if (!canOpenWindows()) throw new Error(NO_WINDOWS);
     if (recorder || starting || runner) throw new Error('Finish the current recording or run first');
     starting = true;
     try {
@@ -89,24 +90,33 @@ async function scriptAction(action: string, input: any): Promise<unknown> {
     } finally { generating = false; }
   }
   if (action === 'run') {
-    if (runner || recorder) throw new Error('Finish the current recording or run first');
+    // `starting` is set before the first wait, so a second click cannot slip in while the saved sign-in is loading.
+    if (runner || recorder || starting) throw new Error('Finish the current recording or run first');
     if (input.mode === 'full' && input.confirmFull !== true) throw new Error('Full mode needs confirmation');
-    const steps = validate(input.steps, url);
-    const storageState = await sessionFor(url, input.project);
-    if (runner) throw new Error('A script is already running');
-    const { browser, execute } = scriptRunner({
-      url, steps, storageState, password: String(input.password ?? '') || undefined,
-      mode: input.mode === 'full' ? 'full' : 'dry', speed: 'normal',
-    }, (type, data) => { if (['frame', 'log', 'step'].includes(type)) broadcast(type, data); });
-    runner = browser;
-    broadcast('state', state());
-    execute()
-      .then(result => broadcast('result', result))
-      .finally(() => { runner = null; broadcast('state', state()); });
+    starting = true;
+    try {
+      const steps = validate(input.steps, url);
+      const storageState = await sessionFor(url, input.project);
+      const { browser, execute } = scriptRunner({
+        url, steps, storageState, password: String(input.password ?? '') || undefined,
+        mode: input.mode === 'full' ? 'full' : 'dry', speed: 'normal',
+      }, (type, data) => { if (['frame', 'log', 'step'].includes(type)) broadcast(type, data); });
+      runner = browser;
+      broadcast('state', state());
+      execute()
+        .then(result => broadcast('result', result))
+        .finally(() => { runner = null; broadcast('state', state()); });
+    } finally { starting = false; }
     return state();
   }
   throw new Error('Not found');
 }
 
-return { scriptEvents, scriptModels, scriptAction };
+/** Closes any recording window or script browser that is still open (used when the server shuts down). */
+async function shutdown() {
+  runner?.stop();
+  await recorder?.stop().catch(() => {});
+}
+
+return { scriptEvents, scriptModels, scriptAction, shutdown };
 }

@@ -3,13 +3,23 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "tsx src/server.ts",
     "demo": "node demo/site.mjs",
     "cli": "tsx src/cli.ts",
-    "test": "tsx test/e2e.ts && tsx test/scripts.ts && tsx test/features.ts && tsx test/deploy.ts && tsx test/signin.ts && tsx test/accounts.ts && tsx test/email.ts && tsx test/focus.ts && node --import tsx/esm test/history.ts && tsx test/scanlimit.ts && tsx test/tokens.ts",
-    "setup": "playwright install chromium"
+    "test": "tsx test/e2e.ts && tsx test/scripts.ts && tsx test/features.ts && tsx test/deploy.ts && tsx test/signin.ts && tsx test/accounts.ts && tsx test/email.ts && tsx test/focus.ts && tsx test/history.ts && tsx test/scanlimit.ts && tsx test/tokens.ts && tsx test/ignore.ts && tsx test/ratelimit.ts && tsx test/browser.ts && tsx test/guestrepos.ts && tsx test/headers.ts && tsx test/refund.ts && tsx test/store.ts && tsx test/scriptrace.ts && tsx test/sessions.ts && tsx test/recordmask.ts && tsx test/health.ts && tsx test/report.ts && tsx test/cli.ts && tsx test/windows.ts && tsx test/encrypt.ts",
+    "setup": "playwright install chromium",
+    "typecheck": "tsc --noEmit"
   },
-  "dependencies": { "playwright": "1.63.0", "tsx": "4.23.12" }
+  "dependencies": {
+    "playwright": "1.63.0",
+    "tsx": "4.23.12"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.3",
+    "typescript": "6.0.3"
+  }
 }

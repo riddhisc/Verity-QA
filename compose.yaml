@@ -6,6 +6,7 @@ services:
     restart: unless-stopped
     environment:
       HOST: 0.0.0.0
+      TRUST_PROXY_HOPS: "1"   # Caddy is the one proxy in front of the app
       PUBLIC_HOST: ${DOMAIN:?Set DOMAIN in .env}
       APP_PASSWORD: ${APP_PASSWORD:?Set APP_PASSWORD in .env}
     volumes:

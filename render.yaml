@@ -3,6 +3,7 @@ services:
     name: verity-qa
     runtime: docker
     plan: free
+    healthCheckPath: /health
     envVars:
       - key: APP_PASSWORD
         sync: false

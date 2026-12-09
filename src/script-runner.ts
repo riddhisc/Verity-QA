@@ -1,9 +1,9 @@
 // Plays steps in the live browser, with the same safety rules as a site test.
 import { Crawler } from './crawler.ts';
 import { PASSWORD, riskyStep, isCheck, type Step } from './steps.ts';
-import type { Emit, Mode, Speed } from './types.ts';
+import type { Emit, Mode, Speed, StorageState } from './types.ts';
 
-export interface ScriptRun { url: string; steps: Step[]; mode: Mode; speed: Speed; password?: string; storageState?: string; publicOnly?: boolean }
+export interface ScriptRun { url: string; steps: Step[]; mode: Mode; speed: Speed; password?: string; storageState?: StorageState; publicOnly?: boolean }
 
 export function scriptRunner(run: ScriptRun, emit: Emit) {
   const browser = new Crawler({

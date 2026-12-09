@@ -4,6 +4,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { writeFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { BASE, demo } from './demo.ts';
 
 process.env.SITETESTER_HEADLESS_LOGIN = '1';
 process.env.OLLAMA_URL = 'http://127.0.0.1:4311';
@@ -13,9 +14,6 @@ const { scriptRunner } = await import('../src/script-runner.ts');
 const { validate, toScript, PASSWORD } = await import('../src/steps.ts');
 type Step = import('../src/steps.ts').Step;
 
-const BASE = 'http://localhost:4100';
-const demo = spawn(process.execPath, ['demo/site.mjs'], { stdio: ['ignore', 'pipe', 'inherit'] });
-await new Promise(r => demo.stdout.once('data', r));
 let reply: Step[] = [];
 let asked = '';
 const model = createServer((req, res) => {

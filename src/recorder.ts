@@ -1,7 +1,9 @@
 // Records what someone does in a visible browser window as editable steps.
-import { chromium, type Browser, type Page } from 'playwright';
+import type { Browser, Page } from 'playwright';
+import type { StorageState } from './types.ts';
 import { PASSWORD, type Step } from './steps.ts';
 import { HELPERS } from './inpage.ts';
+import { launch as launchBrowser } from './browser.ts';
 
 const LISTEN = `
 (() => {
@@ -18,9 +20,15 @@ const LISTEN = `
     if (el.tagName === 'LABEL' || el.tagName === 'SELECT' || typed(el) || ['checkbox', 'radio', 'file'].includes(el.type)) return;
     send({ action: 'click', ...describe(el) });
   }, true);
+  // Never record what is typed into passwords, card details, one-time codes, or fields named like secrets.
+  const secret = el => {
+    const auto = String(el.getAttribute('autocomplete') || '').toLowerCase();
+    return el.type === 'password' || auto.startsWith('cc-') || ['one-time-code', 'new-password', 'current-password'].includes(auto)
+      || /card|cvv|cvc|ssn|otp|token|secret/i.test(String(el.getAttribute('name') || '') + ' ' + String(el.id || ''));
+  };
   addEventListener('input', e => {
     const el = e.target;
-    if (e.isTrusted && typed(el)) send({ action: 'fill', ...describe(el), value: el.type === 'password' ? '${PASSWORD}' : el.value });
+    if (e.isTrusted && typed(el)) send({ action: 'fill', ...describe(el), value: secret(el) ? '${PASSWORD}' : el.value });
   }, true);
   addEventListener('change', e => {
     const el = e.target;
@@ -41,8 +49,8 @@ export class Recorder {
 
   constructor(private onChange: (steps: Step[]) => void, private onClosed: () => void) {}
 
-  async start(url: string, storageState?: string) {
-    this.browser = await chromium.launch({ headless: process.env.SITETESTER_HEADLESS_LOGIN === '1' });
+  async start(url: string, storageState?: StorageState) {
+    this.browser = await launchBrowser({ headless: process.env.SITETESTER_HEADLESS_LOGIN === '1' });
     try {
       const context = await this.browser.newContext({ storageState });
       await context.exposeBinding('__sitetesterStep', (_source, step: Step) => this.add(step));

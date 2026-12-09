@@ -6,13 +6,14 @@ import { createServer, request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isPublicHost } from '../src/netguard.ts';
+import { DEMO_PORT, demo } from './demo.ts';
 
 const who: Record<string, any> = {
   'g-alice': { sub: '1111111111', email: 'alice@example.com', email_verified: true },
   'g-bob': { sub: '2222222222', email: 'bob@example.com', email_verified: true },
   'g-boss': { sub: '3333333333', email: 'boss@example.com', email_verified: true },
   'g-fake': { sub: '4444444444', email: 'fake@example.com', email_verified: false },
-  'gh-carol': { login: 'Carol' },
+  'gh-carol': { login: 'Carol', id: 5550001 },
 };
 const fake = createServer((req, res) => {
   const url = new URL(req.url!, 'http://x');
@@ -40,7 +41,6 @@ const env = { ...process.env, PORT: String(port), SITETESTER_DATA: data, PUBLIC_
   SITETESTER_GOOGLE_INFO: 'http://127.0.0.1:4556/google/info',
   SITETESTER_GITHUB_OAUTH_BASE: 'http://127.0.0.1:4556', SITETESTER_GITHUB_API_BASE: 'http://127.0.0.1:4556' };
 const server = spawn(process.execPath, [...process.execArgv, 'src/server.ts'], { env });
-const demo = spawn(process.execPath, ['demo/site.mjs']);
 await new Promise((done, fail) => { server.stdout.once('data', done); server.once('exit', fail); });
 await new Promise(done => setTimeout(done, 800));
 
@@ -104,17 +104,21 @@ try {
   for (const host of ['127.0.0.1', 'localhost', '169.254.169.254', '10.1.2.3', '172.16.0.1', '172.31.255.1', '192.168.1.1', '100.64.0.1', '0.0.0.0', '[::1]', '[fd00::1]', '[fe80::1]', '[::ffff:127.0.0.1]', 'intranet', 'printer.local', 'app.internal', '224.0.0.1']) {
     assert.equal(await isPublicHost(host), false, host);
   }
+  for (const host of ['192.0.2.1', '198.51.100.1', '203.0.113.1', '192.88.99.1', '255.255.255.255', '[2002:808:808::1]', '[2001:0:4136:e378:8000:63bf:3fff:fdd2]']) {
+    assert.equal(await isPublicHost(host), false, host);
+  }
   for (const host of ['8.8.8.8', '1.1.1.1', '172.32.0.1', '[2606:4700:4700::1111]']) assert.equal(await isPublicHost(host), true, host);
 
   // Private addresses are refused for guests; the count of tests is limited.
   const start = (c: string, url: string) => post('/api/start', c, { url, viewports: ['desktop'], mode: 'full', confirmFull: true });
-  for (const url of ['http://127.0.0.1:4100/', 'http://localhost:4100/', 'http://169.254.169.254/latest/', 'http://10.0.0.5/', 'http://2130706433/', 'http://[::1]/', 'http://intranet/'] ) {
+  for (const url of [`http://127.0.0.1:${DEMO_PORT}/`, `http://localhost:${DEMO_PORT}/`, 'http://169.254.169.254/latest/', 'http://10.0.0.5/', 'http://2130706433/', 'http://[::1]/', 'http://intranet/'] ) {
     const r = await start(alice, url);
     assert.equal(r.code, 400, url);
     if (!/used your 2 tests/.test(r.text)) assert.match(r.text, /public websites/, url);
   }
-  assert.match((await start(alice, 'http://127.0.0.1:4100/')).text, /used your 2 tests/);
-  assert.match((await start(bob, 'http://127.0.0.1:4100/')).text, /public websites/, 'limits are per person');
+  // Refused starts are given back, so a mistyped address never uses up the daily tests.
+  assert.match((await start(alice, `http://127.0.0.1:${DEMO_PORT}/`)).text, /public websites/);
+  assert.match((await start(bob, `http://127.0.0.1:${DEMO_PORT}/`)).text, /public websites/, 'limits are per person');
 
   // Saved projects belong to one person.
   assert.equal((await post('/api/projects', alice, { name: 'Alice shop', url: 'https://example.com' })).code, 200);
@@ -131,7 +135,7 @@ try {
   assert.equal((await get('/api/report?key=../../users/google-1111111111/runs/alice-shop&id=r1', bob)).code, 404);
 
   // Live tests are private: the owner's test must not appear on a guest's screen.
-  const run = await post('/api/start', boss, { url: 'http://127.0.0.1:4100/', viewports: ['desktop'], mode: 'dry', maxPages: 3, maxDepth: 1, maxElements: 3, speed: 'fast' });
+  const run = await post('/api/start', boss, { url: `http://127.0.0.1:${DEMO_PORT}/`, viewports: ['desktop'], mode: 'dry', maxPages: 3, maxDepth: 1, maxElements: 3, speed: 'fast' });
   assert.equal(run.code, 200, run.text);
   await new Promise(done => setTimeout(done, 3000));
   const mine = await call('/api/events', { cookie: boss }, 'GET', undefined, true);

@@ -3,7 +3,7 @@ import { NAV_TIMEOUT, type Crawler } from './crawler.ts';
 import type { PageResult, Verdict, Expectation } from './types.ts';
 import { isRisky } from './safety.ts';
 
-interface Found { kind: string; label: string; selector: string; skip?: string }
+interface Found { kind: string; label: string; selector: string; stableKey: string; skip?: string }
 interface Outcome { verdict: Verdict; detail: string; shot?: string }
 
 async function open(c: Crawler, url: string) {
@@ -29,15 +29,28 @@ async function find(c: Crawler): Promise<Found[]> {
     // A dropdown's own text is its list of options, so it is not a useful name.
     const text = (el: any) => ((el.tagName === 'SELECT' ? '' : el.innerText) || el.getAttribute('aria-label') || el.labels?.[0]?.innerText ||
       (['button', 'submit', 'reset'].includes(el.type) ? el.value : '') || el.title || el.name || el.id || el.tagName.toLowerCase()).trim().slice(0, 60);
+    // Icon-only buttons have no words, so also read class names, test ids, titles of things inside, and the icon an SVG <use> points to.
+    // Layout class names such as Tailwind's "block" and "order-2" are not about orders or blocking anyone.
+    const cls = (el: any) => (el.getAttribute('class') || '').replace(/\b(inline-block|block|order-\d+)\b/g, '');
+    const extra = (el: any) => [cls(el), el.getAttribute('data-testid'), el.getAttribute('data-action'), el.getAttribute('data-cy'),
+      ...Array.from(el.querySelectorAll('[title]')).map((c: any) => c.getAttribute('title')),
+      ...Array.from(el.querySelectorAll('use')).map((u: any) => u.getAttribute('href') || u.getAttribute('xlink:href'))];
     const clues = (el: any) => [el.innerText, el.getAttribute('aria-label'), el.title, el.name, el.id,
-      ['button', 'submit'].includes(el.type) ? el.value : '', el.getAttribute('href'), el.getAttribute('formaction')];
+      ['button', 'submit'].includes(el.type) ? el.value : '', el.getAttribute('href'), el.getAttribute('formaction'), ...extra(el)];
     const visible = (el: Element) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+    // A name for the control that does not change when the page around it changes. null means "nothing stable found".
+    const stable = (el: any): string | null => {
+      if (el.id) return 'id:' + el.id;
+      for (const attr of ['data-testid', 'name']) if (el.getAttribute(attr)) return `${attr === 'name' ? 'name' : 'testid'}:${el.getAttribute(attr)}`;
+      const words = String(el.getAttribute('aria-label') || el.labels?.[0]?.innerText || (el.tagName === 'SELECT' ? '' : el.innerText) || el.title || '').trim().slice(0, 60);
+      return words ? `role:${el.getAttribute('role') || el.tagName.toLowerCase() + (el.type ? '[' + el.type + ']' : '')}|${words}` : null;
+    };
     const out: any[] = [];
     for (const form of Array.from(document.forms)) {
       if (!visible(form)) continue;
       const submits = Array.from(form.querySelectorAll('button:not([type]), button[type=submit], input[type=submit], input[type=image]'));
       out.push({ kind: 'form', selector: path(form), label: (form.getAttribute('aria-label') || form.name || form.id || submits.map(text)[0] || 'form').slice(0, 60),
-        clues: [form.getAttribute('action'), form.id, form.getAttribute('name'), ...submits.flatMap(clues)], ignored: ignored(form) });
+        stable: stable(form), clues: [form.getAttribute('action'), form.id, form.getAttribute('name'), ...submits.flatMap(clues)], ignored: ignored(form) });
     }
     const query = 'button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=tab], [role=checkbox], [role=switch], [onclick], a[href="#"], a[href^="javascript:"], a:not([href])';
     for (const el of Array.from(document.querySelectorAll<any>(query))) {
@@ -48,12 +61,12 @@ async function find(c: Crawler): Promise<Found[]> {
         : ['checkbox', 'radio'].includes(el.type) ? el.type : el.type === 'file' ? 'file input'
         : el.matches('textarea, input:not([type=button]):not([type=submit]):not([type=reset]):not([type=image])') ? 'input'
         : el.tagName === 'A' ? 'link' : 'button';
-      out.push({ kind, selector: path(el), label: text(el), clues: clues(el), ignored: ignored(el), disabled: el.disabled || el.readOnly });
+      out.push({ kind, selector: path(el), label: text(el), stable: stable(el), clues: clues(el), ignored: ignored(el), disabled: el.disabled || el.readOnly });
     }
     return out;
   }, c.opts.ignoreSelectors);
   return raw.map((e: any) => ({
-    kind: e.kind, label: e.label, selector: e.selector,
+    kind: e.kind, label: e.label, selector: e.selector, stableKey: e.stable ?? e.selector,
     skip: e.ignored ? 'Matches an ignore rule'
       : isRisky(...e.clues) ? 'Looks destructive or account-changing'
       : e.disabled ? 'Disabled or read-only'
@@ -61,10 +74,14 @@ async function find(c: Crawler): Promise<Found[]> {
   }));
 }
 
-/** Everything a user could see change, as one string. */
-const snapshot = (c: Crawler) => c.page.evaluate(() => location.href + document.documentElement.outerHTML +
-  Array.from(document.querySelectorAll<any>('input, select, textarea')).map(e => `${e.value}:${e.checked}`).join('|') +
-  `${scrollX},${scrollY}`);
+/** A short fingerprint of everything a user could see change. It is made inside the page, so big pages are not copied out twice per control. */
+const snapshot = (c: Crawler) => c.page.evaluate(() => {
+  const text = location.href + document.documentElement.outerHTML +
+    Array.from(document.querySelectorAll<any>('input, select, textarea')).map(e => `${e.value}:${e.checked}`).join('|') + `${scrollX},${scrollY}`;
+  let hash = 0x811c9dc5; // FNV-1a: fast, and good enough to tell "changed" from "not changed"
+  for (let i = 0; i < text.length; i++) { hash ^= text.charCodeAt(i); hash = Math.imul(hash, 0x01000193); }
+  return `${text.length}:${hash >>> 0}`;
+});
 
 /** Runs one action and judges what the page did in response. */
 async function observe(c: Crawler, action: () => Promise<unknown>, rejectionExpected = false): Promise<Outcome> {
@@ -148,7 +165,7 @@ async function fill(form: ElementHandle, kind: Case): Promise<string[]> {
 async function testForm(c: Crawler, r: PageResult, f: Found) {
   for (const kind of ['empty', 'invalid', 'valid'] as Case[]) {
     const label = `${f.label} (${kind} input)`;
-    const base = { pageId: r.id, url: r.url, kind: 'form', label, selector: f.selector };
+    const base = { pageId: r.id, url: r.url, kind: 'form', label, selector: f.selector, stableKey: `${f.stableKey} (${kind})` };
     const steps = [`Open ${r.url}`];
     try {
       await open(c, r.url);
@@ -189,7 +206,7 @@ export async function testElements(c: Crawler, r: PageResult) {
   if (found.length > limit) c.log(`${found.length} controls found; testing the first ${limit}`);
   for (const [index, f] of found.entries()) {
     if (c.wasStopped) throw new Error('stopped');
-    const base = { pageId: r.id, url: r.url, kind: f.kind, label: f.label, selector: f.selector };
+    const base = { pageId: r.id, url: r.url, kind: f.kind, label: f.label, selector: f.selector, stableKey: f.stableKey };
     const steps = [`Open ${r.url}`];
     if (f.skip) { c.addElement({ ...base, steps, verdict: 'skipped', detail: f.skip }); continue; }
     if (index >= limit) { c.addElement({ ...base, steps, verdict: 'skipped', detail: 'Over the per-page limit' }); continue; }
@@ -217,23 +234,41 @@ export async function testElements(c: Crawler, r: PageResult) {
   }
 }
 
+/** "/shop/" and "/shop" are the same page. */
+export const samePath = (a: string, b: string) => trimSlash(a) === trimSlash(b);
+const trimSlash = (p: string) => p.replace(/\/+(?=$|[?#])/, '') || '/';
+
+/** After the crawl: any expectation for a page that was never tested is reported as not verified, not silently dropped. */
+export function reportUnmatchedExpectations(c: Crawler) {
+  const visited = c.results.filter(r => ['passed', 'warning', 'failed'].includes(r.status)).map(r => { const u = new URL(r.url); return u.pathname + u.search + u.hash; });
+  for (const rule of c.opts.expectations as Expectation[]) {
+    if (visited.some(v => samePath(v, rule.path))) continue;
+    const label = `click ${rule.click}, expect ${JSON.stringify(rule.expect)}`;
+    const url = new URL(rule.path, c.opts.url).href;
+    c.addElement({ pageId: c.results[0]?.id ?? 0, url, kind: 'expectation', label, selector: rule.click, stableKey: label, verdict: 'not-verified',
+      detail: 'This page was not tested, so the expectation did not run', steps: [`Open ${url}`, `Click ${rule.click}`] });
+  }
+}
+
 const numberIn = async (c: Crawler, selector: string) =>
   Number((await c.page.textContent(selector, { timeout: 3000 }))?.match(/-?\d+(\.\d+)?/)?.[0] ?? NaN);
 
 /** Checks the user's own "after clicking X, expect Y" rules. */
 export async function testExpectations(c: Crawler, r: PageResult) {
   const here = new URL(r.url);
-  const rules = c.opts.expectations.filter((x: Expectation) => x.path === here.pathname + here.search + here.hash);
+  const rules = c.opts.expectations.filter((x: Expectation) => samePath(x.path, here.pathname + here.search + here.hash));
   for (const rule of rules) {
     const want = rule.expect;
     const label = `click ${rule.click}, expect ${JSON.stringify(want)}`;
-    const base = { pageId: r.id, url: r.url, kind: 'expectation', label, selector: rule.click };
+    const base = { pageId: r.id, url: r.url, kind: 'expectation', label, selector: rule.click, stableKey: label };
     const steps = [`Open ${r.url}`, `Click ${rule.click}`, `Expect ${JSON.stringify(want)}`];
     try {
       await open(c, r.url);
       const target = await c.page.waitForSelector(rule.click, { timeout: 3000 });
       const clues = await target.evaluate((e: any) => [e.innerText, e.value, e.getAttribute('aria-label'), e.id, e.name, e.getAttribute('href'),
-        e.form?.getAttribute('action')]);
+        e.form?.getAttribute('action'), (e.getAttribute('class') || '').replace(/\b(inline-block|block|order-\d+)\b/g, ''), e.getAttribute('data-testid'), e.getAttribute('data-action'), e.getAttribute('data-cy'),
+        ...Array.from(e.querySelectorAll('[title]')).map((c: any) => c.getAttribute('title')),
+        ...Array.from(e.querySelectorAll('use')).map((u: any) => u.getAttribute('href') || u.getAttribute('xlink:href'))]);
       if (isRisky(...clues)) { c.addElement({ ...base, steps, verdict: 'skipped', detail: 'Looks destructive or account-changing' }); continue; }
       const before = want.increases ? await numberIn(c, want.selector!) : 0;
       await pointAt(c, target, `Checking expectation on ${here.pathname}`);
