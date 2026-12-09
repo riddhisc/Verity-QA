@@ -6,7 +6,7 @@ Related files:
 
 | File | What it is |
 |---|---|
-| `public/style.css` | The real stylesheet. The block at the top (`:root`) is the **source of truth** for colours. |
+| `public/style.css` | The real stylesheet, imported by the React interface in `web/`. The block at the top (`:root`) is the **source of truth** for colours. |
 | `docs/design-tokens.json` | A readable copy of the tokens, with the role of each one. `npm test` fails if it differs from `style.css`. |
 | `docs/images/` | Screenshots of the finished (hi-fi) pages, used below. |
 | [DOCUMENTATION.md](DOCUMENTATION.md) | How the whole application works. |

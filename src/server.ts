@@ -16,6 +16,7 @@ import { assertPublicUrl } from './netguard.ts';
 import { addressOf, Limiter } from './ratelimit.ts';
 import { launch as launchBrowser } from './browser.ts';
 import { canOpenWindows, NO_WINDOWS } from './display.ts';
+import { serveUi } from './ui.ts';
 import { encryptionOn, reencryptAll } from './secure.ts';
 import { toHtml, type Run } from './report.ts';
 import { VIEWPORTS, type Speed, type ViewportName } from './types.ts';
@@ -517,6 +518,8 @@ const server = createServer(async (req, res) => {
       '/login.css': ['login.css', 'text/css; charset=utf-8'], '/reset.css': ['reset.css', 'text/css; charset=utf-8'],
       '/style.css': files['/style.css'],
     };
+    // The React interface, when it has been built (npm run build:ui). Otherwise the plain pages in public/ are used.
+    if (AUTH_ON && req.method === 'GET' && (path === '/login' || path === '/reset' || path.startsWith('/assets/')) && await serveUi(path, res)) return;
     if (AUTH_ON && open[path]) {
       const page = open[path];
       res.writeHead(200, { 'content-type': page[1] });
@@ -628,6 +631,7 @@ const server = createServer(async (req, res) => {
     }
 
     if (guest && ['/scripts', '/scripts.js'].includes(path)) { res.writeHead(302, { location: '/' }); return res.end(); }
+    if (req.method === 'GET' && await serveUi(path, res)) return;
     const file = files[path];
     if (!file) return json(404, { error: 'Not found' });
     const content = await readFile(new URL(`../public/${file[0]}`, import.meta.url));

@@ -78,6 +78,7 @@ Needs Node.js 20 or newer.
     cd Verity-QA
     npm install
     npm run setup      # downloads the Chromium test browser, one time
+    npm run build:ui   # builds the React interface (repeat after changing web/)
     npm start          # then open http://localhost:3000
 
 To see it find real problems, run `npm run demo` in a second terminal and test `http://localhost:4100`. That demo site has deliberate faults: a missing page, a server error, a crash, a broken image, a failing API call, a button that does nothing, and more. Linux may also need `npx playwright install-deps chromium`.
@@ -106,7 +107,7 @@ For each page the tool reloads it before every control, so one control cannot di
 ```mermaid
 flowchart TB
     subgraph Browser["Your browser"]
-        UI["Interface: plain HTML, CSS and JavaScript<br/>Home, Settings, Scripts, GitHub"]
+        UI["Interface: React + Vite + TypeScript<br/>Home, Settings, Scripts, GitHub"]
     end
     subgraph Server["Node.js server (TypeScript, run with tsx)"]
         HTTP["server.ts<br/>routing, sign-in, sessions, headers, limits"]
@@ -148,7 +149,7 @@ flowchart TB
 
 **Key design choices**
 
-- **No front-end framework and no build step.** The interface is plain HTML, CSS and JavaScript, one script per page, with one stylesheet driven by documented design tokens. The server runs TypeScript directly with `tsx`.
+- **A React interface with a small build.** The interface in `web/` is React and TypeScript, built by Vite into static files that the Node server sends. It reuses one stylesheet driven by documented design tokens and talks to the server through the same JSON and event-stream API as before. The server itself runs TypeScript directly with `tsx`. If the interface has not been built, the server falls back to the original plain pages in `public/`.
 - **One browser launcher.** Every Chromium start goes through `src/browser.ts`, which sets the safe flags, handles a missing browser with a plain message, and pins the checked address for guest tests.
 - **Per-person workspaces.** Each signed-in person has their own folder, and live state is kept per person, so nobody sees anyone else's projects, results or running tests.
 - **Live view.** The server streams screenshots and events to the page over a server-sent event stream.
@@ -158,7 +159,8 @@ flowchart TB
 | Folder | What is in it |
 |---|---|
 | `src/` | Server and test engine (TypeScript) |
-| `public/` | The interface: HTML, one JavaScript file per page, `style.css` |
+| `web/` | The interface: React + TypeScript pages and components, built with Vite into `web-dist/` |
+| `public/` | `style.css` (the design system, used by the React interface) and the original plain-HTML interface, kept as a fallback |
 | `test/` | 26 automated test suites |
 | `demo/site.mjs` | A small site with deliberate faults, for trying and testing |
 | `docs/` | Documentation, design guide, design tokens, screenshots |
@@ -277,6 +279,8 @@ The project was first called SiteTester, so its settings still start with `SITET
 |---|---|
 | [Playwright](https://playwright.dev) and Chromium | Apache-2.0, BSD-3-Clause and others |
 | [tsx](https://github.com/privatenumber/tsx) | MIT |
-| TypeScript and `@types/node` (development only) | Apache-2.0, MIT |
+| [React](https://react.dev) | MIT |
+| [Vite](https://vite.dev) and `@vitejs/plugin-react` (build only) | MIT |
+| TypeScript, `@types/node` and `@types/react` (development only) | Apache-2.0, MIT |
 
 Built by [Riddhi Chavan](https://github.com/riddhisc). Released under the MIT license.
