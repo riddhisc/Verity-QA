@@ -10,16 +10,24 @@
     "start": "tsx src/server.ts",
     "demo": "node demo/site.mjs",
     "cli": "tsx src/cli.ts",
-    "test": "tsx test/e2e.ts && tsx test/scripts.ts && tsx test/features.ts && tsx test/deploy.ts && tsx test/signin.ts && tsx test/accounts.ts && tsx test/email.ts && tsx test/focus.ts && tsx test/history.ts && tsx test/scanlimit.ts && tsx test/tokens.ts && tsx test/ignore.ts && tsx test/ratelimit.ts && tsx test/browser.ts && tsx test/guestrepos.ts && tsx test/headers.ts && tsx test/refund.ts && tsx test/store.ts && tsx test/scriptrace.ts && tsx test/sessions.ts && tsx test/recordmask.ts && tsx test/health.ts && tsx test/report.ts && tsx test/cli.ts && tsx test/windows.ts && tsx test/encrypt.ts",
+    "test": "tsx test/e2e.ts && tsx test/scripts.ts && tsx test/features.ts && tsx test/deploy.ts && tsx test/signin.ts && tsx test/accounts.ts && tsx test/email.ts && tsx test/focus.ts && tsx test/history.ts && tsx test/scanlimit.ts && tsx test/tokens.ts && tsx test/ignore.ts && tsx test/ratelimit.ts && tsx test/browser.ts && tsx test/guestrepos.ts && tsx test/headers.ts && tsx test/refund.ts && tsx test/store.ts && tsx test/scriptrace.ts && tsx test/sessions.ts && tsx test/recordmask.ts && tsx test/health.ts && tsx test/report.ts && tsx test/cli.ts && tsx test/windows.ts && tsx test/encrypt.ts && tsx test/ui.ts",
     "setup": "playwright install chromium",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p web",
+    "build:ui": "vite build --config web/vite.config.ts",
+    "dev:ui": "vite --config web/vite.config.ts"
   },
   "dependencies": {
     "playwright": "1.63.0",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
     "tsx": "4.23.12"
   },
   "devDependencies": {
     "@types/node": "26.6.3",
-    "typescript": "6.0.3"
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^5.2.0",
+    "typescript": "6.0.3",
+    "vite": "^7.0.0"
   }
 }

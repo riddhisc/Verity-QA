@@ -18,6 +18,7 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run typecheck
+      - run: npm run build:ui
       - run: npm test
       - name: Keep the reports if something failed
         if: failure()

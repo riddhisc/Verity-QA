@@ -178,7 +178,7 @@ Each person has their own folder. Projects, results, reports and live state are 
 ## 7. Architecture
 
 ```
- Browser (vanilla JS pages)                 Server (Node, TypeScript)                Test browser
+ Browser (React interface)                  Server (Node, TypeScript)                Test browser
 ┌──────────────────────────┐   HTTP/JSON  ┌───────────────────────────────┐        ┌────────────┐
 │ index / settings / login │ ───────────► │ server.ts                     │ drives │ Chromium   │
 │ scripts / github         │ ◄─────────── │  sign-in, limits, routing     │ ─────► │ (Playwright│
@@ -229,7 +229,9 @@ The browser opens `/api/events`, a server-sent event stream. Event names: `reset
 | `src/github.ts`, `src/github-api.ts`, `src/github-types.ts` | GitHub workflow scans |
 | `src/cli.ts` | Command line and CI use |
 | `src/inpage.ts` | Code injected into tested pages to find controls |
-| `public/*` | The interface: pages, scripts and one stylesheet (`style.css`) |
+| `web/src/*` | The interface: React + TypeScript (pages, components, a small router, the session and event-stream hooks). Built by Vite into `web-dist/` |
+| `src/ui.ts` | Serves the built interface from `web-dist/`, and falls back to `public/` when there is no build |
+| `public/*` | `style.css` (the design system, imported by the React interface) and the original plain interface, used as the fallback |
 
 ## 8. HTTP interface
 
@@ -480,7 +482,8 @@ Real Google, GitHub and Supabase sign-in are tested only against fake providers 
 ```
 Verity-QA/
 ├── src/              server and test engine (TypeScript)
-├── public/           interface: HTML, one JavaScript file per page, style.css
+├── web/              interface: React + TypeScript source (built to web-dist/)
+├── public/           style.css, and the original plain interface (fallback)
 ├── test/             automated test suites
 ├── demo/site.mjs     small site with deliberate faults, for trying and testing
 ├── docs/             this documentation, DESIGN.md, design-tokens.json, images/
@@ -495,7 +498,7 @@ Verity-QA/
 └── package.json      scripts: start, demo, cli, test, typecheck, setup
 ```
 
-Languages and tools: Node.js 20 or newer, TypeScript run directly with `tsx`, Playwright for the browser, plain HTML, CSS and JavaScript for the interface (no front-end framework or build step).
+Languages and tools: Node.js 20 or newer, TypeScript run directly with `tsx`, Playwright for the browser, React, TypeScript and Vite for the interface (build it with `npm run build:ui`; the Docker image does this for you).
 
 ## 18. Changing and releasing
 
@@ -512,3 +515,15 @@ git push
 ```
 
 5. Render redeploys on its own. Wait until it shows **Live**, then open the site and press Ctrl+F5.
+
+## The React interface
+
+The interface lives in `web/` and is built with Vite into `web-dist/`, which the Node server sends (`src/ui.ts`).
+
+- `npm run build:ui` builds it once. `npm run dev:ui` starts Vite on port 5173 with hot reload and forwards `/api` to the server on port 3000, so run `npm start` in another terminal first.
+- One page, six views: Home, Settings, Automation scripts, GitHub workflows, Sign in and Reset password. A tiny router (`web/src/router.tsx`) changes the view without reloading the page.
+- `web/src/session.tsx` loads who is signed in once. Guest limits, the Admin tag and the guest notice all come from it.
+- `useEvents` in `web/src/lib.ts` opens the live event streams (`/api/events`, `/api/github/events`, `/api/script/events`).
+- Nothing about the API changed. The security rules did not change either: the same strict content security policy applies, so the build must not use inline scripts or styles.
+- If `web-dist/` does not exist, the server sends the original plain pages from `public/`. Delete that fallback once the React interface has been in use for a while.
+- `npm test` includes `test/ui.ts`, which drives the built interface in a real browser. It is skipped with a message when the interface has not been built (it fails instead when the `CI` variable is set).
