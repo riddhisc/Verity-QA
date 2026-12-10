@@ -45,6 +45,7 @@ try {
   await page.getByRole('heading', { name: /Find what’s broken/ }).waitFor();
   await page.evaluate(() => { (window as any).__same = true; }); // survives only if the page never reloads
   await page.fill('#url', BASE);
+  await page.click('.setup-more > summary'); // the page limit is under "More options"
   await page.fill('#maxPages', '4');
   await page.fill('#name', 'Demo shop');
   await page.click('#save');
