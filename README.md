@@ -159,6 +159,7 @@ flowchart TB
 | Folder | What is in it |
 |---|---|
 | `src/` | Server and test engine (TypeScript) |
+| `docs/system-design/` | System design: architecture, technology choices and why, data flow, security, deployment, trade-offs, testing |
 | `web/` | The interface: React + TypeScript pages and components, built with Vite into `web-dist/` |
 | `public/` | `style.css` (the design system, used by the React interface) and the original plain-HTML interface, kept as a fallback |
 | `test/` | 26 automated test suites |
