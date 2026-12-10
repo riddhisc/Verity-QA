@@ -19,6 +19,14 @@ const SCREENS: [string, ReactElement][] = [
   ['tablet', <path key="t" d="M6 3h12a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2" />],
   ['mobile', <path key="m" d="M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2" />],
 ];
+const SCREEN_NAME: Record<string, string> = { desktop: 'Computer', tablet: 'Tablet', mobile: 'Phone' };
+const COVERS: [string, string, string][] = [
+  ['M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1', 'Broken pages', 'Finds links that lead nowhere and pages that show errors.'],
+  ['M5 3l14 7-6 2-2 6z', 'Buttons that do nothing', 'Clicks every button and fills in forms the way a visitor would.'],
+  ['M4 16a8 8 0 1 1 16 0M12 16l4-5', 'Slow pages', 'Shows which pages make your visitors wait.'],
+  ['M3 5h14v10H3zM7 19h6M19 9h2v10h-4V9z', 'Phone and tablet', 'Checks your site on computer, tablet and phone screens.'],
+  ['M7 3h8l4 4v14H7zM15 3v4h4M10 14l2 2 3-4', 'A clear report', 'Download it, share it, and see what got fixed since last time.'],
+];
 const RATING: Record<string, [string, string]> = { fast: ['Fast', 'ok'], ok: ['Acceptable', 'ok'], slow: ['Slow', 'attention'], 'very-slow': ['Very slow', 'attention'], critical: ['Unusable', 'problem'] };
 const duration = (ms?: number) => ms === undefined ? 'not measured' : ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
 const size = (bytes: number) => bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.round(bytes / 1024)} KB`;
@@ -248,6 +256,8 @@ export default function Home() {
     : filter === 'problem' ? (current.running ? 'No problems found so far.' : 'No problems found in what was checked.') : 'Nothing in this group.';
   const filterCount = (f: Filter) => f === 'all' ? verdicts.length : f === 'speed' ? measured.filter(r => !['fast', 'ok'].includes(r.perf.rating)).length : tone(f);
 
+  const list = (names: string[]) => names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
+  const summary = `${testElements ? 'Tries buttons and forms' : 'Only checks that pages load'} on ${screens.length ? list(['desktop', 'tablet', 'mobile'].filter(v => screens.includes(v)).map(v => SCREEN_NAME[v].toLowerCase())) : 'no screen yet, pick one below'}, up to ${plural(Number(form.maxPages) || 0, 'page')}. ${mode === 'dry' ? 'Nothing gets submitted.' : 'Forms are really submitted.'}`;
   const numeric = (id: 'maxPages' | 'maxDepth' | 'maxElements', label: string, min: number, max: number) => {
     const guestMax = guest && limits ? limits[id] : undefined;
     return (
@@ -288,108 +298,102 @@ export default function Home() {
 
           <section className="covers" aria-label="What a test covers">
             <ul>
-              <li><b>Pages</b><span>Every page reachable from your start page: broken links, error pages and console errors.</span></li>
-              <li><b>Buttons and forms</b><span>Clicked and filled in as a visitor would, then checked for what happened.</span></li>
-              <li><b>Speed</b><span>Slow pages are flagged so you know where visitors wait.</span></li>
-              <li><b>Screens</b><span>Desktop, tablet and mobile, one after the other.</span></li>
-              <li><b>Report</b><span>A shareable report, plus what was fixed and what broke since the last run.</span></li>
+              {COVERS.map(([icon, title, text]) => (
+                <li key={title}>
+                  <i className="cover-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d={icon} /></svg></i>
+                  <b>{title}</b><span>{text}</span>
+                </li>
+              ))}
             </ul>
           </section>
 
           <div className="launch-body">
             <details id="options" className="options setup" open={optionsOpen} onToggle={e => setOptionsOpen((e.currentTarget as HTMLDetailsElement).open)}>
               <summary>Test settings</summary>
-              <div className="setup-head">
-                <h2>Set up your test</h2>
-                <p>The defaults suit most sites. Change only what you need, then press Start test.</p>
+              <p className="setup-summary" role="status">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+                <span><b>Ready.</b> {summary}</span>
+              </p>
+
+              <div className="setup-cols">
+                <section className="setup-card">
+                  <h2><i className="card-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg></i>What should we check?</h2>
+                  <fieldset className="tiles" aria-label="Mode">
+                    <label className="tile">
+                      <input type="radio" name="mode" value="dry" checked={mode === 'dry'} onChange={() => setMode('dry')} />
+                      <span className="tile-body"><b>Look only</b><small>Safe. Nothing is submitted.</small></span>
+                    </label>
+                    <label className="tile" title={guest ? 'Not available for guest accounts' : undefined}>
+                      <input type="radio" name="mode" value="full" checked={mode === 'full'} disabled={guest} onChange={() => setMode('full')} />
+                      <span className="tile-body"><b>Use it for real</b><small>Forms are submitted.</small></span>
+                    </label>
+                  </fieldset>
+                  <p id="modeHelp" className={'hint' + (mode === 'full' ? ' full' : '')}>
+                    {mode === 'full' ? 'Full mode can create, change or delete data. Use a test copy of your site.' : 'Safe mode does not submit forms and blocks requests that send data.'}
+                  </p>
+                  {guest && limits && <p className="hint guest-hint">Guest accounts use safe mode and up to {limits.maxViewports} screens. The other mode is for admin accounts.</p>}
+
+                  <fieldset className="tiles three" aria-label="Screens">
+                    {SCREENS.map(([v, icon]) => (
+                      <label key={v} className="tile">
+                        <input className="viewport" type="checkbox" value={v} checked={screens.includes(v)} onChange={e => toggleScreen(v, e.target.checked)} />
+                        <span className="tile-body"><svg viewBox="0 0 24 24" aria-hidden="true">{icon}</svg><b>{SCREEN_NAME[v]}</b></span>
+                      </label>
+                    ))}
+                  </fieldset>
+                  <label className="switch"><input id="testElements" type="checkbox" role="switch" checked={testElements} onChange={e => setTestElements(e.target.checked)} />
+                    <span>Also try buttons and forms<small>Turn off to only check that pages load.</small></span></label>
+                </section>
+
+                <section className="setup-card">
+                  <h2><i className="card-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg></i>Save this site for later</h2>
+                  <p className="lead">Optional. Test the same site again and see what you fixed and what broke.</p>
+                  <label className="field">Project name <input id="name" placeholder="My shop" value={form.name} onChange={e => set('name', e.target.value)} /></label>
+                  <div className="buttons">
+                    <button id="save" type="button" className="primary" disabled={current.running} onClick={save}>Save project</button>
+                    <button id="all" type="button" className="link" hidden={!projects.length} disabled={current.running} onClick={() => run(true)}>Test all saved projects</button>
+                  </div>
+                  <label className="field">Or open a saved one
+                    <select id="project" value={projectId} onChange={e => { setProjectId(e.target.value); fill(projects.find(p => p.id === e.target.value)); }}>
+                      <option value="">None (one-off test)</option>
+                      {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                    </select>
+                  </label>
+                  <p className="hint">Rename, delete and review past results in <Link to="/settings">Settings</Link>.</p>
+                </section>
               </div>
-              <div className="setup-body">
-                <div className="setup-row">
-                  <div className="setup-label"><h3>How careful</h3><p>Safe mode only looks. Full mode really uses the site.</p></div>
-                  <div className="setup-control">
-                    <fieldset className="tiles" aria-label="Mode">
-                      <label className="tile">
-                        <input type="radio" name="mode" value="dry" checked={mode === 'dry'} onChange={() => setMode('dry')} />
-                        <span className="tile-body"><b>Safe</b><small>Never submits a form or sends data</small></span>
-                      </label>
-                      <label className="tile" title={guest ? 'Not available for guest accounts' : undefined}>
-                        <input type="radio" name="mode" value="full" checked={mode === 'full'} disabled={guest} onChange={() => setMode('full')} />
-                        <span className="tile-body"><b>Full</b><small>Submits forms for real</small></span>
-                      </label>
-                    </fieldset>
-                    <p id="modeHelp" className={'hint' + (mode === 'full' ? ' full' : '')}>
-                      {mode === 'full' ? 'Full mode can create, change or delete data. Use a test copy of your site.' : 'Safe mode does not submit forms and blocks requests that send data.'}
-                    </p>
-                    {guest && limits && <p className="hint guest-hint">Guest accounts use Safe mode and up to {limits.maxViewports} screens. Full mode is for admin accounts.</p>}
-                  </div>
-                </div>
 
-                <div className="setup-row">
-                  <div className="setup-label"><h3>Screens</h3><p>Each size is tested one after the other.</p></div>
-                  <div className="setup-control">
-                    <fieldset className="tiles three" aria-label="Screens">
-                      {SCREENS.map(([v, icon]) => (
-                        <label key={v} className="tile">
-                          <input className="viewport" type="checkbox" value={v} checked={screens.includes(v)} onChange={e => toggleScreen(v, e.target.checked)} />
-                          <span className="tile-body"><svg viewBox="0 0 24 24" aria-hidden="true">{icon}</svg><b>{cap(v)}</b></span>
-                        </label>
-                      ))}
-                    </fieldset>
-                    <label className="switch"><input id="testElements" type="checkbox" role="switch" checked={testElements} onChange={e => setTestElements(e.target.checked)} />
-                      <span>Test buttons and forms<small>Turn off to check only that pages load.</small></span></label>
-                  </div>
-                </div>
-
-                <div className="setup-row">
-                  <div className="setup-label"><h3>How big</h3><p>{guest && limits
-                    ? `Your guest account allows up to ${limits.maxPages} pages, ${limits.maxDepth} links deep and ${limits.maxElements} controls per page.`
-                    : 'Stops a test from running longer than you want.'}</p></div>
-                  <div className="setup-control">
+              <details className="setup-more">
+                <summary><b>More options</b><span>How many pages to check, important pages, things to skip</span></summary>
+                <div className="more-grid">
+                  <div>
+                    <h3>How much to check</h3>
                     <div className="trio">
                       {numeric('maxPages', 'Pages', 1, 500)}
                       {numeric('maxDepth', 'Clicks from the first page', 0, 10)}
-                      {numeric('maxElements', 'Controls per page', 1, 200)}
+                      {numeric('maxElements', 'Buttons per page', 1, 200)}
                     </div>
+                    <p className="hint">{guest && limits
+                      ? `Your guest account allows up to ${limits.maxPages} pages, ${limits.maxDepth} clicks deep and ${limits.maxElements} buttons per page.`
+                      : 'A smaller number makes the test finish sooner.'}</p>
+                  </div>
+                  <div>
+                    <h3>About this site</h3>
+                    <label className="field">What is it? <textarea id="description" rows={2} maxLength={1000} placeholder="Online shop. Visitors browse, add to the cart and check out." value={form.description} onChange={e => set('description', e.target.value)} /></label>
+                    <label className="field">Pages that matter most, one per line <textarea id="focusPages" rows={2} placeholder={'/checkout\n/pricing'} value={form.focusPages} onChange={e => set('focusPages', e.target.value)} /></label>
+                    <p className="hint">These are tested first and in more depth.</p>
+                  </div>
+                  <div>
+                    <h3>Leave things out</h3>
+                    <label className="field">Page paths to skip, one per line <textarea id="ignorePaths" rows={2} placeholder="/admin" value={form.ignorePaths} onChange={e => set('ignorePaths', e.target.value)} /></label>
+                    <label className="field">Elements to skip (CSS selectors), one per line <textarea id="ignoreSelectors" rows={2} placeholder=".chat-widget" value={form.ignoreSelectors} onChange={e => set('ignoreSelectors', e.target.value)} /></label>
+                  </div>
+                  <div>
+                    <h3>Expected results</h3>
+                    <label className="field">In JSON format (see the README) <textarea id="expectations" rows={5} spellCheck={false} placeholder={'[{"path": "/shop", "click": "#add", "expect": {"selector": "#count", "increases": true}}]'} value={form.expectations} onChange={e => set('expectations', e.target.value)} /></label>
                   </div>
                 </div>
-
-                <div className="setup-row">
-                  <div className="setup-label"><h3>About this site</h3><p>Optional. Important pages are tested first and in more depth.</p></div>
-                  <div className="setup-control">
-                    <label className="field">Description <textarea id="description" rows={2} maxLength={1000} placeholder="Online shop. Visitors browse, add to the cart and check out." value={form.description} onChange={e => set('description', e.target.value)} /></label>
-                    <label className="field">Important pages, one per line <textarea id="focusPages" rows={2} placeholder={'/checkout\n/pricing'} value={form.focusPages} onChange={e => set('focusPages', e.target.value)} /></label>
-                  </div>
-                </div>
-
-                <div className="setup-row">
-                  <div className="setup-label"><h3>Project</h3><p>Save these settings. Test again later and see what was fixed or broke.</p></div>
-                  <div className="setup-control">
-                    <div className="pair">
-                      <label className="field">Saved projects
-                        <select id="project" value={projectId} onChange={e => { setProjectId(e.target.value); fill(projects.find(p => p.id === e.target.value)); }}>
-                          <option value="">None (one-off test)</option>
-                          {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                        </select>
-                      </label>
-                      <label className="field">Project name <input id="name" placeholder="My shop" value={form.name} onChange={e => set('name', e.target.value)} /></label>
-                    </div>
-                    <div className="buttons">
-                      <button id="save" type="button" className="primary" disabled={current.running} onClick={save}>Save project</button>
-                      <button id="all" type="button" className="link" hidden={!projects.length} disabled={current.running} onClick={() => run(true)}>Test all saved projects</button>
-                    </div>
-                    <p className="hint">Rename, delete and review past results in <Link to="/settings">Settings</Link>.</p>
-                  </div>
-                </div>
-
-                <details className="setup-row advanced">
-                  <summary>Leave things out, and set expected results</summary>
-                  <div className="setup-control">
-                    <label className="field">Page paths to skip, one per line <textarea id="ignorePaths" rows={3} placeholder="/admin" value={form.ignorePaths} onChange={e => set('ignorePaths', e.target.value)} /></label>
-                    <label className="field">Elements to skip (CSS selectors), one per line <textarea id="ignoreSelectors" rows={3} placeholder=".chat-widget" value={form.ignoreSelectors} onChange={e => set('ignoreSelectors', e.target.value)} /></label>
-                    <label className="field">Expected results, in JSON format (see the README) <textarea id="expectations" rows={5} spellCheck={false} placeholder={'[{"path": "/shop", "click": "#add", "expect": {"selector": "#count", "increases": true}}]'} value={form.expectations} onChange={e => set('expectations', e.target.value)} /></label>
-                  </div>
-                </details>
-              </div>
+              </details>
             </details>
           </div>
         </form>
