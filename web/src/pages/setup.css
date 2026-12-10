@@ -1,0 +1,55 @@
+/* The test settings on the home page: one surface, one row per decision.
+   Colours come from the design tokens in public/style.css. */
+.setup { max-width: 1040px; margin-bottom: 44px; }
+.setup-head { margin-bottom: 14px; }
+.setup-head h2 { font-size: 20px; letter-spacing: -.015em; }
+.setup-head p { margin-top: 2px; color: var(--muted); }
+.setup-body { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
+
+.setup-row { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 10px 44px; padding: 24px 28px; }
+.setup-row + .setup-row { border-top: 1px solid var(--line); }
+.setup-label h3 { font-size: 14px; font-weight: 650; }
+.setup-label p { margin-top: 3px; color: var(--muted); font-size: 13px; line-height: 1.45; }
+.setup-control { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.setup-control .field, .setup-control .hint, .setup-control .buttons { margin: 0; }
+.setup-control .field textarea { min-height: 64px; resize: vertical; }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.pair .field { margin: 0; }
+.setup .trio { align-items: end; }
+
+/* Choices you can see at a glance: two modes, three screen sizes. */
+.tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 0; border: 0; }
+.tiles.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.tile { position: relative; display: block; cursor: pointer; }
+.tile input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.tile-body { display: grid; gap: 2px; height: 100%; padding: 13px 15px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 10px; transition: border-color .12s, background-color .12s; }
+.tile-body b { font-size: 14px; }
+.tile-body small { color: var(--muted); font-size: 12.5px; line-height: 1.4; }
+.tile-body svg { width: 26px; height: 26px; margin-bottom: 6px; fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.tile:hover .tile-body { border-color: var(--muted); }
+.tile input:checked + .tile-body { background: var(--accent-soft); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.tile input:checked + .tile-body b { color: var(--accent-dark); }
+.tile input:checked + .tile-body svg { stroke: var(--accent-dark); }
+.tile input:focus-visible + .tile-body { outline: 3px solid var(--focus); outline-offset: 2px; }
+.tile:has(input:disabled) { cursor: not-allowed; }
+.tile input:disabled + .tile-body { opacity: .45; }
+
+.switch { display: flex; align-items: flex-start; gap: 12px; cursor: pointer; }
+.switch input[type=checkbox] { appearance: none; flex: none; position: relative; width: 38px; height: 22px; margin-top: 1px; border-radius: 11px; background: var(--line-strong); cursor: pointer; transition: background-color .15s; }
+.switch input[type=checkbox]::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.switch input[type=checkbox]:checked { background: var(--accent); }
+.switch input[type=checkbox]:checked::after { transform: translateX(16px); }
+.switch span { display: grid; font-weight: 550; }
+.switch small { color: var(--muted); font-size: 12.5px; font-weight: 400; }
+
+.setup-row.advanced { display: block; }
+.setup-row.advanced > summary { cursor: pointer; color: var(--muted); font-weight: 600; }
+.setup-row.advanced[open] > summary { margin-bottom: 16px; }
+.setup-row.advanced:hover > summary { color: var(--ink); }
+
+@media (max-width: 820px) {
+  .setup-row { grid-template-columns: minmax(0, 1fr); padding: 20px 18px; }
+  .pair { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 520px) { .tile-body { padding: 11px 10px; } .tile-body small { display: none; } }
+@media (prefers-reduced-motion: reduce) { .tile-body, .switch input[type=checkbox], .switch input[type=checkbox]::after { transition: none; } }
