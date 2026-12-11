@@ -45,6 +45,7 @@ flowchart TB
 6. Full mode asks for confirmation.
 7. On a server with a password, the sign-in page shows an error for a wrong password, signs in with the right one, shows "Sign out", and the reset page shows the right message without a code.
 8. Assets are served with a long cache time, and a path that tries to leave the assets folder gets 404.
+9. Console problems: the Console filter count turns red, the page header shows a badge, the grouped view merges 60 identical errors into one, markup in a message is shown as text and never runs, the Ignored group is collapsed, and the plain interface does the same.
 
 If the interface has not been built the test says so and skips, but fails when `CI` is set, so CI can never silently skip it.
 

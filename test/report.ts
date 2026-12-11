@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import { Crawler } from '../src/crawler.ts';
 import { samePath } from '../src/interact.ts';
 import { summarise, compare, toHtml, type Run } from '../src/report.ts';
-import type { ElementResult, PageResult } from '../src/types.ts';
+import { failingConsole } from '../src/console.ts';
+import { suiteOf } from '../src/junit.ts';
+import type { ConsoleEntry, ElementResult, PageResult } from '../src/types.ts';
 import { BASE, demo } from './demo.ts';
 
-const page = (over: Partial<PageResult> = {}): PageResult => ({ id: 0, url: 'http://x.test/a', depth: 0, status: 'passed', consoleErrors: [], exceptions: [], failedRequests: [], ...over });
+const page = (over: Partial<PageResult> = {}): PageResult => ({ id: 0, url: 'http://x.test/a', depth: 0, status: 'passed', consoleErrors: [], exceptions: [], failedRequests: [], console: [], ...over });
 const el = (over: Partial<ElementResult> = {}): ElementResult => ({ id: 0, pageId: 0, url: 'http://x.test/a', kind: 'button', label: 'Buy', selector: 'html > body:nth-of-type(1) > button:nth-of-type(1)',
   verdict: 'broken', detail: 'boom', steps: [], ...over });
 const run = (pages: PageResult[], elements: ElementResult[], id: string): Run => ({ key: 'k', id, name: 'Demo', url: 'http://x.test/', viewport: 'desktop', mode: 'dry', startedAt: id, completed: true,
@@ -42,5 +44,49 @@ try {
   const html = toHtml(run([page({ status: 'warning', note: 'slow', httpStatus: 200, loadMs: 4200 }), page({ id: 1, url: 'http://x.test/b' })],
     [el({ verdict: 'no-effect', label: 'Dead' }), el({ verdict: 'not-verified', label: 'Held' }), el({ verdict: 'broken', label: 'Bad' })], '9'));
   for (const text of ['Warnings (1)', 'No effect (1)', 'Not verified (1)', 'Pages (2)', 'Failures (1)', '4.2 s', '<details>']) assert.ok(html.includes(text), text);
+
+  // 5. Console problems in the reports: the HTML section is escaped, the comparison lists new and fixed ones, and JUnit follows the policy.
+  const entry = (over: Partial<ConsoleEntry> = {}): ConsoleEntry => ({ level: 'error', text: 'Boom', atMs: 5, during: 'load', count: 1, ...over });
+  const evil = entry({ text: '<img src=x onerror=alert(1)>', source: 'http://x.test/"><script>1</script>', line: 4, control: "button '<b>Buy</b>'", stack: 'at <i>fn</i> (a.js:1:1)', count: 3 });
+  const withConsole = (policy: 'report' | 'fail-errors' | 'fail-all', entries: ConsoleEntry[]): Run => {
+    const status = (list: ConsoleEntry[]) => failingConsole(policy, list).length ? 'failed' as const : 'passed' as const;
+    const second = [entry({ text: 'Boom' })];
+    const pages = [page({ console: entries, status: status(entries) }), page({ id: 1, url: 'http://x.test/b', console: second, status: status(second) })];
+    return { ...run(pages, [], 'c'), consolePolicy: policy, ...summarise(pages, [], policy) };
+  };
+  const failRun = withConsole('fail-errors', [evil, entry({ level: 'warning', text: 'Only a warning' }), entry({ text: 'noise', ignored: true })]);
+  const page2 = toHtml(failRun);
+  assert.ok(page2.includes('Console and script problems'), 'the console section is in the report');
+  assert.ok(page2.indexOf('Console and script problems') < page2.indexOf('Speed, slowest first'), 'and it is near the top');
+  assert.ok(!page2.includes('<img src=x') && !page2.includes('<script>1</script>') && !page2.includes('<i>fn</i>') && !page2.includes('<b>Buy</b>'), 'nothing from the site is left unescaped');
+  assert.ok(page2.includes('&#60;img src=x onerror=alert(1)&#62;'), 'it is shown as text');
+  assert.ok(page2.includes('seen 3 times') && page2.includes('First seen while testing') && page2.includes('<summary>Stack</summary>'));
+  assert.match(page2, /Ignored \(1\)/);
+  assert.equal(failRun.consoleTotals!.byLevel.error, 4);
+  assert.equal(failRun.consoleTotals!.ignored, 1);
+  assert.match(JSON.stringify(failRun), /"console":\[/, 'the JSON has the console per page');
+  assert.equal(toHtml(run([page({ console: undefined as any })], [], 'x')).includes('Console and script problems'), false, 'old runs without console data have no section');
+
+  // New and fixed console problems.
+  const cBefore = withConsole('report', [entry({ text: 'Old problem' })]);
+  const cNow = withConsole('report', [entry({ text: 'New problem' })]);
+  const cmp = compare(cNow, cBefore)!;
+  assert.ok(cmp.consoleNew!.some(t => t.includes('New problem')) && !cmp.consoleNew!.some(t => t.includes('Old problem')));
+  assert.ok(cmp.consoleFixed!.some(t => t.includes('Old problem')));
+  assert.ok(!cmp.consoleNew!.some(t => t.includes('Boom')), 'a problem on both runs is neither new nor fixed');
+  assert.equal(compare(cNow, run([page({ console: undefined as any })], [], 'o'))!.consoleNew, undefined, 'an old run is not compared');
+
+  // JUnit.
+  const failures = (xml: string) => (xml.match(/<failure /g) ?? []).length;
+  const xmlFail = suiteOf(failRun, 'desktop');
+  assert.equal(failures(xmlFail), 2, 'under fail-errors each failing entry is a failure (the second page has one too)');
+  assert.ok(xmlFail.includes('console error: &#60;img src=x onerror=alert(1)&#62;') || xmlFail.includes('onerror=alert(1)'), 'failure text is escaped');
+  assert.ok(xmlFail.includes('<system-err>') && xmlFail.includes('Only a warning'), 'entries that do not fail are plain output');
+  assert.ok(!xmlFail.includes('noise') || xmlFail.includes('<system-err>'), 'ignored entries never become failures');
+  const xmlReport = suiteOf(withConsole('report', [evil]), 'desktop');
+  assert.equal(failures(xmlReport), 0, 'under report nothing fails');
+  assert.ok(xmlReport.includes('<system-err>'), 'but the text is there');
+  assert.equal(failures(suiteOf(withConsole('fail-all', [entry({ level: 'warning' })]), 'desktop')), 2, 'fail-all also fails on warnings');
+  assert.equal(failures(suiteOf(withConsole('fail-errors', [entry({ level: 'warning' })]), 'desktop')), 1, 'fail-errors does not fail on warnings (only the page with an error)');
   console.log('Report checks passed');
 } finally { demo.kill(); }

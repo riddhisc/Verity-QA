@@ -22,7 +22,7 @@ const plain = await start(3472, { VERITY_UI_DIR: join(tmpdir(), 'no-such-ui') })
 try {
   const html = await (await fetch('http://localhost:3472/')).text();
   assert.match(html, /<script src="\/app\.js">/, 'without a build, the plain interface is served');
-} finally { plain.kill(); }
+} catch (e) { plain.kill(); throw e; }
 
 if (!existsSync(join(ui, 'index.html'))) {
   if (process.env.CI) { console.error('The interface is not built. Run: npm run build:ui'); process.exit(1); }
@@ -35,6 +35,20 @@ const open = await start(3473, { VERITY_UI_DIR: ui });
 const locked = await start(3474, { VERITY_UI_DIR: ui, APP_PASSWORD: 'correct-horse-battery' });
 const browser = await launch();
 try {
+  // The plain interface shows the same console summary, badge and view.
+  {
+    const old = await browser.newPage();
+    await old.goto('http://localhost:3472/');
+    await old.fill('#url', `${BASE}/console/flood`);
+    await old.fill('#maxPages', '1');
+    await old.click('#start');
+    await old.waitForFunction(() => /^Finished: 60 console errors on 1 page$/.test(document.querySelector('#consoleSummary')?.textContent ?? ''), null, { timeout: 90_000 });
+    assert.match(await old.locator('#filters button[data-filter=console] b').getAttribute('class') ?? '', /red/);
+    await old.click('#filters button[data-filter=console]');
+    assert.match(await old.textContent('#consoleView') ?? '', /Repeated problem: retry failed.*seen 60 times/);
+    await old.close();
+    plain.kill();
+  }
   const problems: string[] = [];
   const page = await browser.newPage();
   page.on('console', m => { if (m.type() === 'error') problems.push(m.text()); });
@@ -58,6 +72,54 @@ try {
   assert.ok(await page.locator('#reports a[href*="/api/report"]').count() >= 2, 'report links appear');
   await page.click('#filters button[data-filter=speed]');
   assert.equal(await page.locator('#speedList').isVisible(), true, 'the speed list opens');
+
+  // 1b. Console problems: a red badge, the header badge, a grouped view, and the summary line.
+  let alerted = false;
+  page.on('dialog', d => { alerted = true; d.dismiss().catch(() => {}); });
+  // Starting a test folds the settings away, so they are opened again before they are used.
+  const settings = () => page.evaluate(() => { for (const q of ['#options', '.setup-more']) (document.querySelector(q) as HTMLDetailsElement).open = true; });
+  const finish = (pattern: RegExp) => page.waitForFunction(p => new RegExp(p).test(document.querySelector('#consoleSummary')?.textContent ?? ''), pattern.source, { timeout: 90_000 });
+  await settings();
+  await page.fill('#url', `${BASE}/console/flood`);
+  await page.fill('#maxPages', '1');
+  await page.click('#start');
+  await finish(/^Finished: 60 console errors on 1 page$/);
+  assert.equal(await page.getAttribute('#consoleSummary', 'aria-live'), 'polite');
+  assert.match(await page.textContent('#healthText') ?? '', /Console: 60 console errors on 1 page/);
+  const badge = page.locator('#filters button[data-filter=console] b');
+  assert.equal(await badge.textContent(), '60');
+  assert.match(await badge.getAttribute('class') ?? '', /red/, 'the Console count turns red when there are errors');
+  await page.click('#filters button[data-filter=all]');
+  assert.match(await page.locator('#pages .con-badge').first().textContent() ?? '', /Console 60/, 'the badge is also in the page header');
+  await page.click('#filters button[data-filter=console]');
+  assert.equal(await page.locator('#pages').isVisible(), false);
+  const view = page.locator('#consoleView');
+  assert.equal(await view.locator('.con-item').count(), 1, 'the same message is one group');
+  assert.match(await view.textContent() ?? '', /Repeated problem: retry failed.*seen 60 times/);
+  assert.match(await view.textContent() ?? '', /Source: .*\/console\/flood:1/);
+
+  // Text from the tested site is never run as HTML, and the ignore list moves a message into a collapsed group.
+  await page.click('#filters button[data-filter=all]');
+  await settings();
+  await page.fill('#url', `${BASE}/console/html`);
+  await page.fill('#consoleIgnore', 'nothing matches this');
+  await page.click('#start');
+  await finish(/^Finished: 1 console error on 1 page$/);
+  await page.click('#filters button[data-filter=console]');
+  assert.equal(await page.locator('#consoleView img').count(), 0, 'markup from the site is not rendered');
+  assert.ok((await view.textContent() ?? '').includes('<img src=x onerror=alert(1)>'), 'it is shown as text');
+  await page.click('#filters button[data-filter=all]');
+  await settings();
+  await page.fill('#consoleIgnore', 'ONERROR');
+  await page.click('#start');
+  await page.waitForFunction(() => /Finished: no console problems found/.test(document.querySelector('#consoleSummary')?.textContent ?? ''), null, { timeout: 90_000 });
+  await page.click('#filters button[data-filter=console]');
+  assert.match(await page.locator('#consoleView .con-ignored summary').textContent() ?? '', /Ignored \(1\)/);
+  assert.equal(await page.locator('#consoleView .con-ignored').getAttribute('open'), null, 'the Ignored group starts collapsed');
+  assert.equal(alerted, false, 'no alert ran');
+  await settings();
+  await page.fill('#consoleIgnore', '');
+  await page.click('#filters button[data-filter=all]');
 
   // 2. Moving between pages does not reload, and the data shows up.
   await page.click('.sections >> text=Settings');

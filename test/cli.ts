@@ -48,5 +48,33 @@ try {
   const r = cli('--url', `${BASE}/controls`, '--max-pages', '1', '--expectations', rules, '--junit', failing);
   assert.equal(r.code, 1, r.out);
   assert.match(readFileSync(failing, 'utf8'), /<failure message=/);
+
+  // Console policy: flags, summary, exit codes and JUnit.
+  const page = (name: string) => ['--url', `${BASE}/console/${name}`, '--pages-only', '--max-pages', '1', '--max-depth', '0'];
+  const shown = cli(...page('error'));
+  assert.equal(shown.code, 0, 'by default a console error only warns');
+  assert.match(shown.out, /Console: 1 error/);
+  assert.match(shown.out, /1x error: Load problem: price list is empty/, 'the top messages are printed');
+  const written = shown.out.match(/-> (.+)\.html/)![1];
+  assert.equal(JSON.parse(readFileSync(`${written}.json`, 'utf8')).consoleTotals.byLevel.error, 1, 'the JSON report has consoleTotals');
+
+  const consoleXml = join(temp, 'console.xml');
+  const failed = cli(...page('error'), '--fail-on-console', '--junit', consoleXml);
+  assert.equal(failed.code, 1, failed.out);
+  assert.match(failed.out, /FAILED because of console problems \(--console fail-errors\): 1 message on 1 page/);
+  assert.match(readFileSync(consoleXml, 'utf8'), /<failure message="console error: Load problem: price list is empty/);
+
+  assert.equal(cli(...page('error'), '--console', 'fail-errors', '--ignore-console', 'PRICE*empty').code, 0, 'an ignored message does not fail the run');
+  assert.equal(cli(...page('error'), '--console', 'fail-errors', '--ignore-console', 'unrelated', '--ignore-console', 'price list').code, 0, 'the flag can be repeated');
+  assert.equal(cli(...page('warn'), '--console', 'fail-errors').code, 0, 'a warning does not fail under fail-errors');
+  assert.equal(cli(...page('warn'), '--console', 'fail-all').code, 1, 'but it does under fail-all');
+  const off = cli(...page('exception'), '--console', 'off');
+  assert.match(off.out, /Console: not recorded/);
+  assert.equal(cli(...page('exception'), '--console', 'report').code, 1, 'a crash still fails the page under report, as before');
+  assert.equal(off.code, 0, 'off: nothing is recorded, so nothing fails');
+  const loud = cli(...page('error'), '--console', 'loud');
+  assert.equal(loud.code, 2); assert.match(loud.out, /--console must be one of: off, report, fail-errors, fail-all/);
+  const mixed = cli(...page('error'), '--console', 'report', '--fail-on-console');
+  assert.equal(mixed.code, 2); assert.match(mixed.out, /cannot be combined/);
   console.log('Command line checks passed');
 } finally { demo.kill(); }

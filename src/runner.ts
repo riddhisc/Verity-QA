@@ -23,7 +23,7 @@ export function prepare(job: Job, emit: Emit) {
       description: options.description || undefined,
       viewport: options.viewport, mode: options.mode, startedAt, error,
       completed: !error && !crawler.wasStopped,
-      ...summarise(pages, elements), pages, elements, blocked: crawler.blocked,
+      ...summarise(pages, elements, options.consolePolicy), consolePolicy: options.consolePolicy ?? 'report', pages, elements, blocked: crawler.blocked,
     };
     for (const id of await runIds(key)) {
       const before = await loadRun<Run>(key, id);

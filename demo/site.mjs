@@ -47,6 +47,27 @@ const pages = {
   '/app': html('Client-side app', '<a href="#/settings">Settings</a> <p id="view"></p><script>const show=()=>view.textContent=location.hash||"start";onhashchange=show;show()</script>'),
 };
 
+// Pages for checking the console report. They are linked from /console, not from the main menu.
+const consolePage = (title, script, body = '') => html(title, `${body}<script>${script}</script>`);
+const consolePages = {
+  '/console': html('Console problems', ['error', 'warn', 'exception', 'rejection', 'click', 'csp', 'flood', 'many', 'noisy', 'secret', 'html', 'late', 'worker']
+    .map(n => `<p><a href="/console/${n}">${n}</a></p>`).join('')),
+  '/console/error': consolePage('Console error on load', 'console.error("Load problem: price list is empty")'),
+  '/console/warn': consolePage('Console warning', 'console.warn("Careful: this feature is old")'),
+  '/console/exception': consolePage('Uncaught exception', 'function inner(){ throw new TypeError("Cannot read price of undefined") }\nfunction outer(){ inner() }\nouter()'),
+  '/console/rejection': consolePage('Unhandled rejection', 'Promise.reject(new Error("Rejected on purpose"))'),
+  '/console/click': consolePage('Error only on click', '', '<button id="boom" onclick="(function checkout(){ throw new Error(\'Checkout exploded\') })()">Run check</button>'),
+  '/console/csp': '<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,"><meta http-equiv="Content-Security-Policy" content="script-src \'none\'"><title>Content security policy</title><body><h1>Content security policy</h1><script>console.log("this never runs")</script>',
+  '/console/flood': consolePage('Same error 60 times', 'for (let i = 0; i < 60; i++) console.error("Repeated problem: retry failed")'),
+  '/console/many': consolePage('Many different errors', 'for (let i = 0; i < 130; i++) console.error("Distinct problem number " + i)'),
+  '/console/noisy': consolePage('Noisy third party', 'console.error("thirdparty-widget: could not reach tracker.example")'),
+  '/console/secret': consolePage('Error with secrets', 'console.error("Request failed: Bearer abc.def.ghi at /api/me?token=SECRET123")'),
+  '/console/html': consolePage('Error with markup', 'console.error("<img src=x onerror=alert(1)>")'),
+  '/console/late': consolePage('Late error', 'addEventListener("load", () => setTimeout(() => console.error("Late problem after load"), 1100))'),
+  '/console/worker': consolePage('Worker error', 'new Worker(URL.createObjectURL(new Blob(["console.error(\'Worker problem\')"], { type: "text/javascript" })))'),
+};
+Object.assign(pages, consolePages);
+
 createServer((req, res) => {
   // Slow pages for checking the speed analysis.
   if (req.url === '/slow') return void setTimeout(() => { res.writeHead(200, { 'content-type': 'text/html' }); res.end(html('Slow page')); }, 3500);

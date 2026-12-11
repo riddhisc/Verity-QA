@@ -13,6 +13,12 @@ inputs:
   fail-on:
     description: failures or warnings
     default: failures
+  console:
+    description: What to do with browser console problems - off, report, fail-errors or fail-all
+    default: report
+  ignore-console:
+    description: Console messages to ignore, one per line. * is a wildcard
+    default: ""
   extra-args:
     description: Any other command line options, for example "--ignore-path /admin*"
     default: ""
@@ -37,10 +43,17 @@ runs:
         INPUT_VIEWPORT: ${{ inputs.viewport }}
         INPUT_MAX_PAGES: ${{ inputs.max-pages }}
         INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_CONSOLE: ${{ inputs.console }}
+        INPUT_IGNORE_CONSOLE: ${{ inputs.ignore-console }}
         INPUT_EXTRA: ${{ inputs.extra-args }}
       run: |
         # Values reach the shell through environment variables, never pasted into the script text.
+        ignore=()
+        while IFS= read -r line; do
+          if [ -n "$line" ]; then ignore+=(--ignore-console "$line"); fi
+        done <<< "$INPUT_IGNORE_CONSOLE"
         npx tsx src/cli.ts --url "$INPUT_URL" --viewport "$INPUT_VIEWPORT" --max-pages "$INPUT_MAX_PAGES" --fail-on "$INPUT_FAIL_ON" \
+          --console "$INPUT_CONSOLE" ${ignore[@]+"${ignore[@]}"} \
           --out "$GITHUB_WORKSPACE/verity-qa-reports" --junit "$GITHUB_WORKSPACE/verity-qa-reports/results.xml" $INPUT_EXTRA
     - name: Keep the reports
       if: always()

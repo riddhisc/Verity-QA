@@ -82,8 +82,42 @@ Paste a profile or repository link. The scan lists failing GitHub Actions workfl
 |---|---|
 | Passed | Loaded without errors |
 | Warning | Loaded, but with a problem such as a console error, a broken image or a slow load (3 seconds or more) |
+
+With the console setting `fail-errors` or `fail-all` (see "Console problems" below), console messages can make a page **Failed** too.
 | Failed | Could not load, returned an error code, crashed, or took 60 seconds or more |
 | Skipped | Not tested (ignored path, or outside the site) |
+
+**Console problems**
+
+Verity-QA records what the browser console says on every page, while pages load, while each control and expectation is tried, and for a short time afterwards, so late errors are not lost. Every message is kept with where it came from, how long after the page started loading it appeared (`atMs`), what was happening (`during`: `load`, `control`, `expectation` or `idle`) and which control was being tested.
+
+| Level | What it is |
+|---|---|
+| `error` | `console.error(...)`, including messages from iframes and web workers |
+| `warning` | `console.warn(...)`. Warnings are kept but rated lower |
+| `exception` | An uncaught script error, with the full stack trace |
+| `rejection` | A promise that failed and nobody handled |
+| `violation` | The browser's own performance warnings, such as a slow handler or a long task |
+| `issue` | Problems the browser reports itself: deprecated features, interventions, content security policy, mixed content, cookies |
+
+Identical messages (same level, text, source and line) become one entry with a `count`. A page keeps at most 100 different entries; `consoleDropped` says how many more messages were left out. Text is cut to 2,000 characters and stacks to 4,000. The old `consoleErrors` and `exceptions` lists are still filled as before, so earlier runs and reports keep loading; the new data is `PageResult.console`. Chromium's "Failed to load resource" lines are skipped only when the same failure is already in the failed requests list.
+
+*What the setting does* (project form, **More options**, or `--console` on the command line):
+
+| Setting | Meaning |
+|---|---|
+| `report` (default) | Show everything. As before, a crash while the page loads fails the page and a console error makes it a warning. Nothing else changes the result |
+| `fail-errors` | A page **fails** on an error, crash, unhandled promise or browser warning (`violation`), at any time during the test |
+| `fail-all` | Also fails on console warnings and browser issues |
+| `off` | Nothing from the console is recorded |
+
+*Ignore list.* "Console messages to ignore" (`--ignore-console`) takes simple text, one per line. A message is ignored when its text or source contains the pattern, in any letter case. `*` matches any text. Patterns are never regular expressions. At most 50 patterns of 300 characters each. Ignored messages are still counted and listed, in a collapsed "Ignored" group, but they never fail a test. Guests can use both settings.
+
+*Secrets.* Before anything is saved, `Bearer` tokens, JWT-like strings, the values of query parameters named `token`, `access_token`, `id_token`, `key`, `apikey`, `api_key`, `secret`, `password`, `code`, `session`, `sig` and `signature`, and long hex or base64 strings (32 characters or more) are replaced with `[hidden]`. This is a best-effort filter for the common shapes, not a guarantee.
+
+*Where you see it.* The live view has a **Console** filter whose count turns red when there is an error, a badge on each page, a view grouped by message, and a line such as "Finished: 3 console errors and 1 script crash on 2 pages". The HTML report has a "Console and script problems" section, the JSON report has `console` for each page and `consoleTotals`, and the comparison lists new and fixed console problems. In JUnit, with a `fail-` setting each failing message is a `<failure>` on the page; otherwise the text is in `<system-err>`.
+
+*Limits.* Crashes with full stack traces, rejections, browser warnings and issues come through a DevTools connection, which only Chromium offers (the only browser Verity-QA uses). If that connection cannot be opened, the run goes on with what Playwright reports (console errors and warnings, and crashes without the line and stack detail) and the activity log says so. Crashes inside web workers are not captured; their console messages are.
 
 **Controls (buttons, links, forms)**
 
@@ -195,7 +229,7 @@ Each person has their own folder. Projects, results, reports and live state are 
 1. The page posts the settings to `/api/start`.
 2. `server.ts` identifies the person, applies guest limits, reserves a test slot (`limits.ts`), and builds one job per screen size.
 3. `runner.ts` prepares each job and starts `crawler.ts`, which opens Chromium through Playwright.
-4. The crawler loads the start page, then important pages, then follows links up to the page and depth limits. For each page it records status, timing, console errors and broken requests.
+4. The crawler loads the start page, then important pages, then follows links up to the page and depth limits. For each page it records status, timing, console messages (with `console.ts` merging repeats and `redact.ts` hiding secrets) and broken requests.
 5. `interact.ts` finds buttons, links and forms, skips risky ones, tries each, and judges the outcome. In safe mode, `crawler.ts` blocks requests that would send data.
 6. Every page, control, log line and screenshot frame is sent to the browser as a server-sent event, so the live view updates immediately.
 7. When finished, the result is compared with the last matching run, saved by `store.ts`, and listed in History.
@@ -374,13 +408,16 @@ npm run cli -- --all --pages-only
 | `--ignore-path <rule>` | Skip pages whose address starts like this (`*` matches anything). Repeat for more |
 | `--ignore-selector <css>` | Skip controls matching this CSS selector. Repeat for more |
 | `--expectations <file.json>` | A JSON list of "click this, expect that" rules |
+| `--console off\|report\|fail-errors\|fail-all` | What to do with browser console problems (default `report`) |
+| `--fail-on-console` | Same as `--console fail-errors` |
+| `--ignore-console <text>` | Ignore console messages containing this text (`*` matches anything). Repeat for more |
 | `--fail-on failures\|warnings` | What gives exit code 1. With `warnings`, slow or warned pages count too (default `failures`) |
 | `--junit <file.xml>` | Also write JUnit XML: one test case per page and per control |
 | `--speed slow\|normal\|fast` | How fast to click (default `fast`) |
 | `--full --yes` | Really submit forms and allow write requests |
 | `--help` | Show the options |
 
-Options given here replace saved project settings for this run only. Exit code: 0 no failures, 1 failures found (or warnings with `--fail-on warnings`), 2 could not run. Unknown values print a clear message and the usage text.
+Options given here replace saved project settings for this run only. After every run the command line prints a console summary: counts by level and the five most common messages. Exit code: 0 no failures, 1 failures found (or warnings with `--fail-on warnings`, or console problems that the `--console` setting treats as failures; the output says so), 2 could not run. Unknown values print a clear message and the usage text.
 
 **GitHub Action.** The repository has a ready-made action (`action.yml`):
 
@@ -390,7 +427,12 @@ Options given here replace saved project settings for this run only. Exit code: 
     url: https://staging.example.com
     viewport: desktop,mobile
     fail-on: failures
+    console: fail-errors
+    ignore-console: |
+      thirdparty-widget*
 ```
+
+The `console` input is `off`, `report`, `fail-errors` or `fail-all`; `ignore-console` is a list with one pattern per line. Both reach the script through environment variables.
 
 It installs Node, the app and Chromium, runs the command line, and uploads the reports (including `results.xml`) as an artifact.
 
@@ -423,7 +465,10 @@ It installs Node, the app and Chromium, runs the command line, and uploads the r
 | `test/recordmask.ts` | The recorder hides sensitive fields |
 | `test/health.ts` | `/health`, rate limit, clean shutdown closes browsers |
 | `test/report.ts` | Report sections, stable comparison keys, unmatched expectations |
-| `test/cli.ts` | Command line options, exit codes, JUnit |
+| `test/cli.ts` | Command line options, exit codes, JUnit, console flags and exit codes |
+| `test/redact.ts` | Secrets are hidden in console text |
+| `test/console.ts` | Every console level, merging, the 100-entry limit, late messages, a failed DevTools connection |
+| `test/consolepolicy.ts` | Console settings, ignore patterns, and what each policy does to a page |
 | `test/windows.ts` | Recording and sign-in switched off without a screen |
 | `test/encrypt.ts` | Encryption of saved sign-ins and changing the key |
 
@@ -451,6 +496,7 @@ Real Google, GitHub and Supabase sign-in are tested only against fake providers 
 - **Counters reset on restart.** Daily test counts and live state are held in memory.
 - **Not load tested.** Two tests at once is a conservative guess for the free plan.
 - **Shared GitHub request limit.** All scans share one limit unless `GITHUB_TOKEN` is set.
+- **Console capture is Chromium only.** Crash stacks, browser warnings and issues need a DevTools connection. If it fails, only the basic console report is kept. Redaction of secrets is best effort.
 - **Single-page apps.** Route changes inside a single-page app are not timed.
 - **Wording-based safety.** Risky controls are recognised by their words, class names, test ids, titles and icon names, in English and a few other languages. A control with none of these can still be missed, and common words such as "order" or "reset" can cause harmless controls to be skipped.
 - **Scope.** Verity-QA checks that pages load and controls work. It does not yet audit accessibility, compare screenshots between runs, or test controls that only appear after another click.

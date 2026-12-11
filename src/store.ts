@@ -4,7 +4,7 @@ import { readdir, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Settings, Expectation } from './types.ts';
+import { CONSOLE_POLICIES, type Settings, type Expectation, type ConsolePolicy } from './types.ts';
 import { readJson, withLock, writeAtomic } from './fsafe.ts';
 import { seal, unseal } from './secure.ts';
 import { readFile } from 'node:fs/promises';
@@ -29,6 +29,12 @@ function rules(v: unknown, what: string): string[] {
   if (list.length > 50) throw new Error(`Use at most 50 ${what}. You entered ${list.length}.`);
   if (list.some(r => r.length > 300)) throw new Error(`Each of the ${what} can have at most 300 characters.`);
   return list;
+}
+
+function consolePolicy(v: unknown): ConsolePolicy {
+  if (v === undefined || v === null || v === '') return 'report';
+  if (!CONSOLE_POLICIES.includes(v as ConsolePolicy)) throw new Error(`The console setting must be one of: ${CONSOLE_POLICIES.join(', ')}.`);
+  return v as ConsolePolicy;
 }
 
 function expectations(v: unknown): Expectation[] {
@@ -57,6 +63,8 @@ export function settings(input: any): Settings {
     expectations: expectations(input.expectations),
     description: String(input.description ?? '').trim().slice(0, 1000),
     focusPages: lines(input.focusPages).map(s => s.slice(0, 300)).slice(0, 20),
+    consolePolicy: consolePolicy(input.consolePolicy),
+    consoleIgnore: rules(input.consoleIgnore, 'console messages to ignore'),
   };
 }
 

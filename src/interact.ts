@@ -84,7 +84,7 @@ const snapshot = (c: Crawler) => c.page.evaluate(() => {
 });
 
 /** Runs one action and judges what the page did in response. */
-async function observe(c: Crawler, action: () => Promise<unknown>, rejectionExpected = false): Promise<Outcome> {
+async function observe(c: Crawler, action: () => Promise<unknown>, rejectionExpected = false, who?: { during: 'control' | 'expectation'; control: string }): Promise<Outcome> {
   await c.clearOverlay();
   const first = await snapshot(c);
   await c.page.waitForTimeout(250);
@@ -93,11 +93,12 @@ async function observe(c: Crawler, action: () => Promise<unknown>, rejectionExpe
   const url = c.page.url();
   const blocked = c.blocked.length;
   const watch = c.watch = { errors: [] as string[], failed: [] as string[], statuses: [] as number[], requests: 0, dialogs: 0 };
+  c.active = who;
   try {
     await action();
     await c.page.waitForTimeout(400);
     await c.page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => {});
-  } finally { c.watch = undefined; }
+  } finally { c.watch = undefined; c.active = undefined; }
 
   // Forms inside frames count too.
   const flags = await Promise.all(c.page.frames().map(f => f.evaluate(() => {
@@ -190,7 +191,7 @@ async function testForm(c: Crawler, r: PageResult, f: Found) {
         const button = await form.$('button:not([type]), button[type=submit], input[type=submit], input[type=image]');
         if (button) await button.click({ timeout: 3000 });
         else await form.evaluate((e: any) => e.requestSubmit());
-      }, kind !== 'valid');
+      }, kind !== 'valid', { during: 'control', control: `form '${f.label}'` });
       c.addElement({ ...base, steps, ...result });
     } catch (e) {
       if (c.wasStopped) throw e;
@@ -223,7 +224,7 @@ export async function testElements(c: Crawler, r: PageResult) {
           if (value !== null) await target.selectOption(value, { timeout: 3000 });
         } else if (f.kind === 'input') await target.fill(await target.evaluate((e: any) => e.type === 'number' ? '1' : e.type === 'date' ? '2026-01-15' : 'test'), { timeout: 3000 });
         else await target.click({ timeout: 3000 });
-      });
+      }, false, { during: 'control', control: `${f.kind} '${f.label}'` });
       c.addElement({ ...base, steps, ...result });
       // A button may have revealed a new page.
       if (c.page.url().startsWith(c.origin)) await c.discover(r);
@@ -272,7 +273,7 @@ export async function testExpectations(c: Crawler, r: PageResult) {
       if (isRisky(...clues)) { c.addElement({ ...base, steps, verdict: 'skipped', detail: 'Looks destructive or account-changing' }); continue; }
       const before = want.increases ? await numberIn(c, want.selector!) : 0;
       await pointAt(c, target, `Checking expectation on ${here.pathname}`);
-      const result = await observe(c, () => target.click({ timeout: 3000 }));
+      const result = await observe(c, () => target.click({ timeout: 3000 }), false, { during: 'expectation', control: `click ${rule.click}` });
       let detail = '';
       if (result.verdict !== 'not-verified') {
         await c.page.waitForTimeout(500);

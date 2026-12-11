@@ -111,6 +111,16 @@
             <summary>Leave things out, and set expected results</summary>
             <label class="field">Page paths to skip, one per line <textarea id="ignorePaths" rows="3" placeholder="/admin"></textarea></label>
             <label class="field">Elements to skip (CSS selectors), one per line <textarea id="ignoreSelectors" rows="3" placeholder=".chat-widget"></textarea></label>
+            <label class="field">When the browser console shows a problem
+              <select id="consolePolicy">
+                <option value="report">Show console problems in the results (default)</option>
+                <option value="fail-errors">Fail a page when it has a console error or a script crash</option>
+                <option value="fail-all">Fail a page on any console message, including warnings</option>
+                <option value="off">Do not record the console</option>
+              </select>
+            </label>
+            <label class="field">Console messages to ignore, one per line <textarea id="consoleIgnore" rows="2" placeholder="thirdparty-widget*&#10;ResizeObserver loop"></textarea></label>
+            <p class="hint">Ignored messages are still listed under "Ignored", but they never fail a test. Use * for any text.</p>
             <label class="field">Expected results, in JSON format (see the README) <textarea id="expectations" rows="5" spellcheck="false" placeholder='[{"path": "/shop", "click": "#add", "expect": {"selector": "#count", "increases": true}}]'></textarea></label>
           </details>
           </div>
@@ -127,6 +137,7 @@
       <div class="runbar">
         <div class="progress">
           <p id="status" role="status">Starting…</p>
+          <p id="consoleSummary" class="console-summary" aria-live="polite"></p>
           <progress id="progress" max="1" value="0" aria-label="Pages checked"></progress>
         </div>
         <div class="transport">
@@ -150,7 +161,9 @@
             <button type="button" data-filter="attention" aria-pressed="false">To review <b></b></button>
             <button type="button" data-filter="ok" aria-pressed="false">Passed <b></b></button>
             <button type="button" data-filter="speed" aria-pressed="false">Speed <b></b></button>
+            <button type="button" data-filter="console" aria-pressed="false">Console <b></b></button>
           </div>
+          <div id="consoleView" class="con-view" hidden></div>
           <ul id="speedList" hidden></ul>
           <p id="empty" class="empty"></p>
           <ul id="pages"></ul>

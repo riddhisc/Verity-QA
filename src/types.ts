@@ -4,6 +4,8 @@ export type StorageState = Exclude<BrowserContextOptions['storageState'], string
 export type Status = 'pending' | 'testing' | 'passed' | 'warning' | 'failed' | 'skipped';
 export type Verdict = 'working' | 'broken' | 'no-effect' | 'not-verified' | 'skipped';
 export type Speed = 'slow' | 'normal' | 'fast';
+export type ConsolePolicy = 'off' | 'report' | 'fail-errors' | 'fail-all';
+export const CONSOLE_POLICIES: ConsolePolicy[] = ['off', 'report', 'fail-errors', 'fail-all'];
 export type Mode = 'dry' | 'full';
 export const VIEWPORTS = {
   desktop: { viewport: { width: 1280, height: 800 } },
@@ -23,6 +25,10 @@ export interface Settings {
   description?: string;
   /** Pages that matter most: tested first, with more controls checked. */
   focusPages?: string[];
+  /** What to do with console problems. Missing means 'report'. */
+  consolePolicy?: ConsolePolicy;
+  /** Simple text patterns (* is a wildcard) for console messages that should never fail a run. */
+  consoleIgnore?: string[];
 }
 export interface Options extends Settings {
   speed: Speed; mode: Mode; testElements: boolean; viewport: ViewportName; storageState?: StorageState;
@@ -60,10 +66,31 @@ export interface PerfReport {
   timedOut?: boolean;
 }
 
+export type ConsoleLevel = 'error' | 'warning' | 'exception' | 'rejection' | 'violation' | 'issue';
+export type ConsoleDuring = 'load' | 'control' | 'expectation' | 'idle';
+/** One distinct message from the browser console. Identical messages are merged and counted. */
+export interface ConsoleEntry {
+  level: ConsoleLevel;
+  text: string;
+  source?: string; line?: number; column?: number;
+  stack?: string;
+  /** Milliseconds since the page started loading. */
+  atMs: number;
+  during: ConsoleDuring;
+  /** The control being tested when this first happened. */
+  control?: string;
+  count: number;
+  /** True when a "console ignore" pattern matches. Still listed, but never fails a run. */
+  ignored?: boolean;
+}
 export interface PageResult {
   id: number; url: string; depth: number; status: Status;
   parent?: string; label?: string; httpStatus?: number; loadMs?: number; note?: string; focus?: boolean;
   consoleErrors: string[]; exceptions: string[]; failedRequests: string[]; shot?: string; perf?: PerfReport;
+  /** Everything the browser console reported, merged and counted. Runs saved before this existed do not have it. */
+  console: ConsoleEntry[];
+  /** Messages not listed because the page already had 100 distinct ones. */
+  consoleDropped?: number;
 }
 export interface ElementResult {
   id: number; pageId: number; url: string; kind: string; label: string; selector: string;

@@ -3,6 +3,9 @@ import { launch as launchBrowser } from './browser.ts';
 import type { Browser, Page, CDPSession } from 'playwright';
 import { VIEWPORTS, type Options, type PageResult, type ElementResult, type Speed, type Emit } from './types.ts';
 import { isRisky, isIgnoredPath } from './safety.ts';
+import { consoleVerdict, isConsoleIgnored, recordConsole, MAX_TEXT, type RawConsole } from './console.ts';
+import { redact } from './redact.ts';
+import { describeIssue, issueSource } from './issues.ts';
 import { testElements, testExpectations, reportUnmatchedExpectations } from './interact.ts';
 import { buildPerfReport, fmtSeconds, type PerfSample } from './perf.ts';
 import type { ResourceTiming } from './types.ts';
@@ -55,6 +58,15 @@ export class Crawler {
   page!: Page;
   origin = '';
   private current?: PageResult;
+  /** The page whose console messages are collected. Unlike `current` it stays set after the page test ends, so late messages are not lost. */
+  private consolePage?: PageResult;
+  private pageStart = Date.now();
+  private loading = false;
+  /** Set while one control or expectation is being tried. */
+  active?: { during: 'control' | 'expectation'; control: string };
+  private failedUrls = new Set<string>();
+  /** True when the CDP session delivers exceptions, so Playwright's pageerror does not add a second entry. */
+  private cdpExceptions = false;
 
   constructor(readonly opts: Options, private emit: Emit) { this.speed = opts.speed; }
 
@@ -91,7 +103,7 @@ export class Crawler {
     this.seen.add(key);
     const r: PageResult = { id: this.results.length, url, depth, parent, label,
       status: skip ? 'skipped' : 'pending', note: skip, focus: focus || undefined,
-      consoleErrors: [], exceptions: [], failedRequests: [] };
+      consoleErrors: [], exceptions: [], failedRequests: [], console: [] };
     this.results.push(r);
     this.emit('page', r);
   }
@@ -236,6 +248,7 @@ export class Crawler {
       await cdp.send('Network.enable');
       await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
       await this.screencast(cdp);
+      await this.watchConsole(this.page);
 
       this.origin = start.origin;
       return start;
@@ -262,6 +275,10 @@ export class Crawler {
         await this.test(r);
       }
       if (!this.stopped) reportUnmatchedExpectations(this);
+      // A short wait so messages that arrive just after the last page finished are still caught.
+      if (!this.stopped && this.consolePage && this.policy !== 'off') await this.page.waitForTimeout(700).catch(() => {});
+      // Messages that arrived after a page was finished (timers, late requests) can still change its status.
+      for (const r of this.results) { const status = r.status; this.settleConsole(r, false); if (r.status !== status) this.emit('page', { ...r, shot: undefined }); }
       const { external, depth, limit } = this.notFollowed;
       if (external.size + depth.size + limit.size) {
         this.log(`Not followed: ${external.size} external, ${depth.size} beyond the depth limit, ${limit.size} beyond the page limit`);
@@ -287,14 +304,26 @@ export class Crawler {
       this.sizing.push(q.sizes().then(z => { entry.sizeBytes = z.responseBodySize + z.responseHeadersSize; }, () => {}));
     });
     this.page.on('console', m => {
-      if (m.type() !== 'error' || m.text().startsWith('Failed to load resource')) return;
-      const at = m.location();
-      if (this.current) push(this.current.consoleErrors, m.text() + (at.url ? ` (${at.url}:${at.lineNumber + 1})` : ''));
-      if (this.watch) push(this.watch.errors, m.text());
+      const text = m.text(), at = m.location();
+      const known = text.startsWith('Failed to load resource') && (this.failedUrls.has(at.url) || /ERR_ABORTED|ERR_BLOCKED_BY_CLIENT/.test(text));
+      if (m.type() === 'error' && !text.startsWith('Failed to load resource')) {
+        if (this.policy !== 'off') {
+          if (this.current) push(this.current.consoleErrors, text + (at.url ? ` (${at.url}:${at.lineNumber + 1})` : ''));
+          if (this.watch && !this.ignoredText(text, at.url)) push(this.watch.errors, text);
+        }
+      }
+      if ((m.type() === 'error' || m.type() === 'warning') && !known) {
+        const w = m.worker();
+        this.note({ level: m.type() === 'error' ? 'error' : 'warning', text: w ? `[web worker] ${text}` : text,
+          source: at.url || undefined, line: at.url ? at.lineNumber + 1 : undefined, column: at.url ? at.columnNumber + 1 : undefined });
+      }
     });
     this.page.on('pageerror', e => {
-      if (this.current) push(this.current.exceptions, e.message);
-      if (this.watch) push(this.watch.errors, e.message);
+      if (this.policy !== 'off') {
+        if (this.current) push(this.current.exceptions, e.message);
+        if (this.watch && !this.ignoredText(e.message)) push(this.watch.errors, e.message);
+      }
+      if (!this.cdpExceptions) this.note({ level: 'exception', text: `${e.name}: ${e.message}`, stack: e.stack });
     });
     this.page.on('request', () => { if (this.watch) this.watch.requests++; });
     this.page.on('requestfailed', q => {
@@ -302,12 +331,14 @@ export class Crawler {
       // Aborts are normal during navigation; blocked requests are dry run's own doing.
       if (why === 'net::ERR_ABORTED' || why.includes('BLOCKED_BY_CLIENT')) return;
       const text = `${q.method()} ${q.url()} (${why})`;
+      this.failedUrls.add(q.url());
       if (this.current) push(this.current.failedRequests, text);
       if (this.watch) push(this.watch.failed, text);
     });
     this.page.on('response', s => {
       if (s.status() < 400) return;
       const text = `${s.request().method()} ${s.url()} (HTTP ${s.status()})`;
+      this.failedUrls.add(s.url());
       if (this.watch) { push(this.watch.failed, text); this.watch.statuses.push(s.status()); }
       if (s.request().isNavigationRequest() && s.frame() === this.page.mainFrame()) return;
       if (this.current) push(this.current.failedRequests, text);
@@ -317,6 +348,77 @@ export class Crawler {
       this.log(`Dismissed a ${d.type()} dialog`);
       d.dismiss().catch(() => {});
     });
+  }
+
+  /** With a 'fail-' policy, problems found while testing controls (or later) can still fail a page that loaded cleanly. */
+  settleConsole(r: PageResult, announce = true) {
+    if (this.policy !== 'fail-errors' && this.policy !== 'fail-all') return;
+    if (r.status !== 'passed' && r.status !== 'warning') return;
+    if (consoleVerdict(this.policy, r.console, false) !== 'failed') return;
+    r.status = 'failed';
+    if (announce) this.emit('page', { ...r, shot: undefined });
+  }
+
+  private get policy() { return this.opts.consolePolicy ?? 'report'; }
+  private ignoredText(text: string, source?: string) { return isConsoleIgnored({ text, source }, this.opts.consoleIgnore); }
+
+  /** Stores one console message on the page it belongs to. */
+  private note(raw: Omit<RawConsole, 'atMs' | 'during' | 'control'>) {
+    const r = this.consolePage;
+    if (!r || this.policy === 'off') return;
+    recordConsole(r, { ...raw, atMs: Date.now() - this.pageStart,
+      during: this.active?.during ?? (this.loading ? 'load' : 'idle'), control: this.active?.control }, this.opts.consoleIgnore);
+  }
+
+  /**
+   * Opens a second DevTools session for what the console API does not show: crashes with full stack traces,
+   * browser warnings (deprecations, slow handlers) and issues (content security policy, mixed content, cookies).
+   * Chromium only. If anything here fails the run carries on with what Playwright reports.
+   */
+  private async watchConsole(page: Page) {
+    if (this.policy === 'off') return;
+    try {
+      if (process.env.VERITY_SIMULATE_CDP_FAILURE) throw new Error('simulated DevTools failure');
+      const cdp = await page.context().newCDPSession(page);
+      cdp.on('Runtime.exceptionThrown', ({ exceptionDetails: d }) => {
+        try {
+          const ex = d.exception;
+          const full = ex?.description ?? (ex?.value !== undefined ? String(ex.value) : d.text);
+          const at = full.indexOf('\n    at ');
+          const frames = d.stackTrace?.callFrames.map(f => `    at ${f.functionName || '<anonymous>'} (${f.url}:${f.lineNumber + 1}:${f.columnNumber + 1})`).join('\n');
+          const rejected = /in promise/.test(d.text);
+          const message = at >= 0 ? full.slice(0, at) : full;
+          this.note({ level: rejected ? 'rejection' : 'exception', text: message, source: d.url || undefined,
+            line: d.url ? d.lineNumber + 1 : undefined, column: d.url ? d.columnNumber + 1 : undefined,
+            stack: at >= 0 ? full : frames || undefined });
+        } catch { /* one odd message must not stop the run */ }
+      });
+      cdp.on('Log.entryAdded', ({ entry: e }) => {
+        try {
+          if (e.source === 'network' && (this.failedUrls.has(e.url ?? '') || /ERR_ABORTED|ERR_BLOCKED_BY_CLIENT/.test(e.text))) return;
+          const kind = e.source === 'violation' ? 'violation'
+            : ['deprecation', 'intervention', 'recommendation', 'security', 'rendering', 'storage', 'other', 'appcache', 'xml'].includes(e.source) ? 'issue' : undefined;
+          // console.error and console.warn are already caught by Playwright; this is for what the browser says by itself.
+          const level = kind ?? (e.source === 'network' && e.level === 'error' ? 'error' : undefined);
+          if (this.consolePage?.console.some(x => x.text === redact(e.text).slice(0, MAX_TEXT))) return; // already reported through the console
+          if (!level || (level === 'issue' && !['warning', 'error'].includes(e.level) && !['deprecation', 'intervention'].includes(e.source))) return;
+          this.note({ level, text: e.text, source: e.url || undefined, line: e.lineNumber !== undefined ? e.lineNumber + 1 : undefined });
+        } catch { /* ignore */ }
+      });
+      cdp.on('Audits.issueAdded', ({ issue }) => {
+        try { this.note({ level: 'issue', text: describeIssue(issue), source: issueSource(issue) }); } catch { /* ignore */ }
+      });
+      await cdp.send('Runtime.enable');
+      this.cdpExceptions = true;
+      await cdp.send('Log.enable');
+      await cdp.send('Log.startViolationsReport', { config: [
+        { name: 'longTask', threshold: 200 }, { name: 'longLayout', threshold: 200 }, { name: 'blockedEvent', threshold: 200 },
+        { name: 'blockedParser', threshold: -1 }, { name: 'handler', threshold: 200 }, { name: 'recurringHandler', threshold: 200 }, { name: 'discouragedAPIUse', threshold: -1 },
+      ] }).catch(() => {});
+      await cdp.send('Audits.enable').catch(() => {});
+    } catch (e) {
+      this.log(`Extra console details are not available (${(e as Error).message.split('\n')[0]}); using the basic console report`);
+    }
   }
 
   private async screencast(cdp: CDPSession) {
@@ -372,7 +474,10 @@ export class Crawler {
     let navigated = false;
     const blockedBefore = this.blocked.length;
     let fullLoad = false;
-    const record = () => { this.current = r; started = Date.now(); this.resources = []; this.sizing = []; };
+    const record = () => {
+      this.current = r; this.consolePage = r; this.loading = true; started = this.pageStart = Date.now();
+      this.resources = []; this.sizing = []; this.failedUrls = new Set();
+    };
     const onResponse = (s: import('playwright').Response) => {
       if (this.current === r && s.request().isNavigationRequest() && s.frame() === this.page.mainFrame()) {
         r.httpStatus = s.status();
@@ -412,8 +517,9 @@ export class Crawler {
       const blocked = this.blocked.length > blockedBefore;
       if (blocked) r.note = 'Dry run blocked a write request while loading, so this page is not fully verified';
       const rating = r.perf?.rating;
-      if ((r.exceptions.length && !blocked) || (r.httpStatus ?? 200) >= 400 || rating === 'critical') r.status = 'failed';
-      else if (r.consoleErrors.length || r.failedRequests.length || r.note || rating === 'slow' || rating === 'very-slow') r.status = 'warning';
+      const said = consoleVerdict(this.policy, r.console, blocked);
+      if (said === 'failed' || (r.httpStatus ?? 200) >= 400 || rating === 'critical') r.status = 'failed';
+      else if (said === 'warning' || r.failedRequests.length || r.note || rating === 'slow' || rating === 'very-slow') r.status = 'warning';
       else r.status = 'passed';
     } catch (e) {
       if (this.stopped) throw e;
@@ -427,6 +533,7 @@ export class Crawler {
       } else { r.status = 'failed'; r.note = message; }
     } finally {
       this.current = undefined;
+      this.loading = false;
       this.page.off('response', onResponse);
     }
     if (r.status === 'failed') r.shot = await this.screenshot();
@@ -439,12 +546,15 @@ export class Crawler {
       try {
         await testExpectations(this, r);
         if (this.opts.testElements) await testElements(this, r);
+        this.settleConsole(r, false);
       } catch (e) {
         if (this.stopped) throw e;
         // One awkward page must not end the whole run.
         this.addElement({ pageId: r.id, url: r.url, kind: 'page controls', label: 'could not be tested', selector: 'html',
           verdict: 'broken', detail: (e as Error).message.split('\n')[0], steps: [`Open ${r.url}`] });
       }
+      // Controls may have caused console messages, so the page is sent again with them.
+      this.emit('page', { ...r, shot: undefined });
     }
   }
 

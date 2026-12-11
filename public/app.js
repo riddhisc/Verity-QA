@@ -20,7 +20,7 @@ const badge2 = ([text, tone]) => el('span', text, 'badge ' + tone);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const pathOf = address => { const u = new URL(address); return u.pathname + u.search + u.hash; };
 
-const fields = ['url', 'name', 'maxPages', 'maxDepth', 'maxElements', 'ignoreSelectors', 'ignorePaths', 'expectations', 'description', 'focusPages'];
+const fields = ['url', 'name', 'maxPages', 'maxDepth', 'maxElements', 'ignoreSelectors', 'ignorePaths', 'expectations', 'description', 'focusPages', 'consolePolicy', 'consoleIgnore'];
 let projects = [];
 let current = { running: false, paused: false, login: null };
 let filter = 'all';
@@ -67,7 +67,8 @@ async function loadProjects(selected = $('project').value) {
 $('project').onchange = () => {
   const p = projects.find(x => x.id === $('project').value);
   for (const f of fields) {
-    if (!p) { if (['name', 'expectations', 'description', 'focusPages'].includes(f) || f.startsWith('ignore')) $(f).value = ''; continue; }
+    if (!p) { if (f === 'consolePolicy') $(f).value = 'report'; else if (['name', 'expectations', 'description', 'focusPages', 'consoleIgnore'].includes(f) || f.startsWith('ignore')) $(f).value = ''; continue; }
+    if (f === 'consolePolicy') { $(f).value = p[f] ?? 'report'; continue; }
     $(f).value = f === 'expectations' ? (p[f].length ? JSON.stringify(p[f], null, 2) : '') : Array.isArray(p[f]) ? p[f].join('\n') : p[f] ?? '';
   }
   buttons();
@@ -124,6 +125,82 @@ const size = bytes => bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : 
 const openSpeed = new Set();
 let speedDrawn = '';
 
+// ---- Console problems. Text from the tested site is only ever set with textContent.
+const LEVEL_NAME = { error: 'Console error', warning: 'Console warning', exception: 'Script crash', rejection: 'Unhandled promise error', violation: 'Browser warning', issue: 'Browser issue' };
+const LEVEL_RANK = { exception: 0, rejection: 1, error: 2, violation: 3, issue: 4, warning: 5 };
+const SERIOUS = ['error', 'exception', 'rejection'];
+function consoleGroups(records) {
+  const map = new Map();
+  for (const r of records) for (const e of r.console ?? []) {
+    const key = [e.level, e.text, e.source ?? '', e.line ?? '', e.ignored ? 'i' : ''].join('\u0000');
+    const g = map.get(key) ?? { key, level: e.level, text: e.text, source: e.source, line: e.line, count: 0, pages: [], atMs: e.atMs, ignored: !!e.ignored };
+    g.count += e.count;
+    const path = pathOf(r.url);
+    if (!g.pages.includes(path)) g.pages.push(path);
+    g.control ??= e.control;
+    g.stack ??= e.stack;
+    map.set(key, g);
+  }
+  return [...map.values()].sort((a, b) => LEVEL_RANK[a.level] - LEVEL_RANK[b.level] || b.count - a.count);
+}
+function consoleCounts(records) {
+  let total = 0, serious = 0;
+  for (const g of consoleGroups(records)) if (!g.ignored) { total += g.count; if (SERIOUS.includes(g.level)) serious += g.count; }
+  return { total, serious };
+}
+function consoleSentence(records) {
+  const by = {}, pages = new Set();
+  for (const r of records) for (const e of r.console ?? []) if (!e.ignored) { by[e.level] = (by[e.level] ?? 0) + e.count; pages.add(r.url); }
+  const parts = [];
+  const add = (n, one, many = one + 's') => { if (n) parts.push(`${n} ${n === 1 ? one : many}`); };
+  add(by.error ?? 0, 'console error');
+  add((by.exception ?? 0) + (by.rejection ?? 0), 'script crash', 'script crashes');
+  add(by.warning ?? 0, 'console warning');
+  add((by.violation ?? 0) + (by.issue ?? 0), 'browser warning');
+  if (!parts.length) return '';
+  const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0];
+  return `${list} on ${plural(pages.size, 'page')}`;
+}
+const afterLoad = ms => ms < 1000 ? `${Math.round(ms)} ms after the page started loading` : `${(ms / 1000).toFixed(1)} s after the page started loading`;
+function consoleItem(g) {
+  const tone = SERIOUS.includes(g.level) ? 'problem' : 'attention';
+  const item = el('li', '', 'con-item ' + tone);
+  const line = el('p', '', 'con-text');
+  line.append(el('span', LEVEL_NAME[g.level] ?? g.level, 'badge ' + tone), ' ', el('span', g.text, 'con-msg'));
+  if (g.count > 1) line.append(el('strong', ` seen ${g.count} times`, 'con-count'));
+  item.append(line, el('p', `${plural(g.pages.length, 'page')}: ${g.pages.slice(0, 5).join(', ')}${g.pages.length > 5 ? ` and ${g.pages.length - 5} more` : ''}`, 'hint'));
+  if (g.source) item.append(el('p', `Source: ${g.source}${g.line ? ':' + g.line : ''}`, 'hint'));
+  if (g.control) item.append(el('p', `While testing: ${g.control}`, 'hint'));
+  item.append(el('p', `First seen ${afterLoad(g.atMs)}`, 'hint'));
+  if (g.stack) { const d = el('details'); d.append(el('summary', 'Show the stack'), el('pre', g.stack, 'con-stack')); item.append(d); }
+  return item;
+}
+let consoleDrawn = '';
+function drawConsole(records) {
+  const groups = consoleGroups(records);
+  const dropped = records.reduce((n, r) => n + (r.consoleDropped ?? 0), 0);
+  const signature = JSON.stringify([groups.map(g => [g.key, g.count]), dropped]);
+  if (signature === consoleDrawn) return;
+  consoleDrawn = signature;
+  const open = $('consoleView').querySelector('.con-ignored')?.open;
+  const live = groups.filter(g => !g.ignored), ignored = groups.filter(g => g.ignored);
+  const view = [];
+  if (!groups.length) view.push(el('p', 'The browser console is quiet so far. Errors, crashes and warnings from the pages appear here.', 'empty'));
+  const list = el('ul');
+  list.append(...live.map(consoleItem));
+  view.push(list);
+  if (dropped) view.push(el('p', `${plural(dropped, 'more message')} were not listed because a page had over 100 different ones.`, 'hint con-dropped'));
+  if (ignored.length) {
+    const d = el('details', '', 'con-ignored');
+    d.open = !!open;
+    const inner = el('ul');
+    inner.append(...ignored.map(consoleItem));
+    d.append(el('summary', `Ignored (${ignored.reduce((n, g) => n + g.count, 0)})`), el('p', 'These match your ignore list. They never fail a test.', 'hint'), inner);
+    view.push(d);
+  }
+  $('consoleView').replaceChildren(...view);
+}
+
 /** Pages slowest first, with advice. */
 function drawSpeed(records) {
   const measured = records.filter(r => r.perf).sort((a, b) => b.perf.loadMs - a.perf.loadMs);
@@ -161,13 +238,18 @@ function refresh() {
 
   const measured = drawSpeed(records);
   const speed = filter === 'speed';
+  const con = filter === 'console';
   $('speedList').hidden = !speed;
-  $('pages').hidden = speed;
+  $('pages').hidden = speed || con;
+  $('consoleView').hidden = !con;
+  drawConsole(records);
+  const counts = consoleCounts(records), sentence = consoleSentence(records);
   const worst = measured.filter(r => ['very-slow', 'critical'].includes(r.perf.rating));
   $('slowNotice').textContent = worst.length ? `${plural(worst.length, 'page')} very slow. ${pathOf(worst[0].url)} took ${duration(worst[0].perf.loadMs)}. Open Speed to see why.` : '';
 
   for (const button of $('filters').children) {
     const f = button.dataset.filter;
+    if (f === 'console') { const b = button.querySelector('b'); b.textContent = counts.total; b.classList.toggle('red', counts.serious > 0); continue; }
     if (f === 'speed') { button.querySelector('b').textContent = measured.filter(r => !['fast', 'ok'].includes(r.perf.rating)).length; continue; }
     button.querySelector('b').textContent = f === 'all' ? all.length : all.filter(k => RESULT[k][1] === f).length;
   }
@@ -176,7 +258,7 @@ function refresh() {
   const [good, review, bad] = [tone('ok'), tone('attention'), tone('problem')];
   $('health').hidden = good + review + bad === 0;
   for (const [node, n] of [['g', good], ['a', review], ['r', bad]]) $('health').querySelector('.' + node).style.flexGrow = n;
-  $('healthText').textContent = `${good} passed, ${review} to review, ${bad} ${bad === 1 ? 'problem' : 'problems'}`;
+  $('healthText').textContent = `${good} passed, ${review} to review, ${bad} ${bad === 1 ? 'problem' : 'problems'}${sentence ? `. Console: ${sentence}` : ''}`;
 
   let shown = 0;
   for (const p of entries) {
@@ -196,7 +278,7 @@ function refresh() {
     if (p.record.status === 'pending') mark.textContent = current.running ? 'Waiting' : 'Not reached';
     if (p.record.status === 'testing' && !current.running) mark.textContent = 'Interrupted';
   }
-  $('empty').textContent = speed ? (measured.length ? 'Slowest first. Measured on this computer, so compare pages with each other.' : 'Load times appear here as pages are tested.')
+  $('empty').textContent = con ? '' : speed ? (measured.length ? 'Slowest first. Measured on this computer, so compare pages with each other.' : 'Load times appear here as pages are tested.')
     : shown ? '' : filter === 'all' ? 'Results appear here as pages are checked.'
     : filter === 'problem' ? (current.running ? 'No problems found so far.' : 'No problems found in what was checked.')
     : 'Nothing in this group.';
@@ -207,6 +289,9 @@ function refresh() {
   $('status').textContent = current.paused ? `Paused: ${count}`
     : current.running ? (queued.length ? `Testing: ${count}` : 'Starting the browser…')
     : stopped || done < queued.length ? `Stopped: ${count}` : `Finished: ${count}`;
+  const finished = !current.running && !stopped && queued.length > 0 && done === queued.length;
+  $('consoleSummary').textContent = finished && records.length ? (sentence ? `Finished: ${sentence}` : $('consolePolicy').value === 'off' ? '' : 'Finished: no console problems found') : '';
+  $('consoleSummary').classList.toggle('problem', counts.serious > 0);
 }
 
 $('filters').onclick = e => {
@@ -243,6 +328,8 @@ function render(r) {
   const open = p.head.querySelector('details')?.open;
   const path = pathOf(r.url);
   p.head.replaceChildren(el('span', path === '/' ? '/ (home page)' : path, 'path'), badge(r.status));
+  const con = consoleCounts([r]);
+  if (con.total) p.head.append(el('span', `Console ${con.total}`, 'badge con-badge ' + (con.serious ? 'problem' : 'attention')));
   const seconds = r.loadMs === undefined ? '' : r.loadMs < 1000 ? `Loaded in ${r.loadMs} ms` : `Loaded in ${(r.loadMs / 1000).toFixed(1)} s`;
   const facts = [r.focus ? 'important page' : '', seconds, r.httpStatus >= 400 ? `error code ${r.httpStatus}` : ''].filter(Boolean).join(', ');
   if (facts) p.head.append(el('span', facts, 'meta'));
