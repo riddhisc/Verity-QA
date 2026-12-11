@@ -5,9 +5,10 @@ import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { prepare, type Job } from './runner.ts';
 import { projects, settings, loadSession } from './store.ts';
-import { toHtml } from './report.ts';
+import { toHtml, type Run } from './report.ts';
 import { junit, suiteOf } from './junit.ts';
-import { VIEWPORTS, type ViewportName } from './types.ts';
+import { CONSOLE_POLICIES, VIEWPORTS, type ViewportName } from './types.ts';
+import { consoleOf, consoleTotals, failingConsole, groupConsole } from './console.ts';
 
 const usage = `Usage: npm run cli -- (--url <address> | --project <name> | --all) [options]
   --viewport desktop,tablet,mobile   default desktop
@@ -19,6 +20,9 @@ const usage = `Usage: npm run cli -- (--url <address> | --project <name> | --all
   --ignore-path <rule>               skip pages whose address starts like this (* is a wildcard). Can be repeated
   --ignore-selector <css>            skip controls that match this CSS selector. Can be repeated
   --expectations <file.json>         a JSON list of "click this, expect that" rules
+  --console off|report|fail-errors|fail-all   what to do with browser console problems (default report)
+  --fail-on-console                  same as --console fail-errors
+  --ignore-console <text>            ignore console messages containing this text (* is a wildcard). Can be repeated
   --fail-on failures|warnings        what gives exit code 1 (default failures)
   --junit <file.xml>                 also write the results as JUnit XML
   --speed slow|normal|fast           how fast to click (default fast)
@@ -31,6 +35,23 @@ const choice = <T extends string>(name: string, value: string | undefined, allow
   return v as T;
 };
 
+/** Prints what the console said: counts by level and the five most common messages. Returns true when the policy fails the run because of it. */
+function printConsole(run: Run): boolean {
+  const policy = run.consolePolicy ?? 'report';
+  if (policy === 'off') { console.log('  Console: not recorded (--console off)'); return false; }
+  const t = consoleTotals(run.pages);
+  const levels = Object.entries(t.byLevel).filter(([, n]) => n).map(([k, n]) => `${n} ${k}`).join(', ');
+  console.log(`  Console: ${levels || 'no problems'}${t.ignored ? `, ${t.ignored} ignored` : ''}${t.dropped ? `, ${t.dropped} not listed (over 100 different messages on a page)` : ''}`);
+  for (const g of groupConsole(run.pages).filter(g => !g.ignored).slice(0, 5)) {
+    console.log(`    ${g.count}x ${g.level}: ${g.text.replace(/\s+/g, ' ').slice(0, 160)}${g.source ? ` (${g.source}${g.line ? ':' + g.line : ''})` : ''}`);
+  }
+  const bad = run.pages.filter(p => failingConsole(policy, consoleOf(p)).length);
+  if (!bad.length) return false;
+  console.log(`  FAILED because of console problems (--console ${policy}): ${plural(bad.reduce((n, p) => n + failingConsole(policy, consoleOf(p)).length, 0), 'message')} on ${plural(bad.length, 'page')}`);
+  return true;
+}
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
 async function main() {
   const { values: a } = parseArgs({ options: {
     url: { type: 'string' }, project: { type: 'string' }, all: { type: 'boolean' },
@@ -38,6 +59,7 @@ async function main() {
     'pages-only': { type: 'boolean' }, full: { type: 'boolean' }, yes: { type: 'boolean' }, help: { type: 'boolean' },
     'max-pages': { type: 'string' }, 'max-depth': { type: 'string' }, 'max-elements': { type: 'string' },
     'ignore-path': { type: 'string', multiple: true }, 'ignore-selector': { type: 'string', multiple: true },
+    console: { type: 'string' }, 'fail-on-console': { type: 'boolean' }, 'ignore-console': { type: 'string', multiple: true },
     expectations: { type: 'string' }, 'fail-on': { type: 'string' }, junit: { type: 'string' }, speed: { type: 'string' },
   } });
   if (a.help) { console.log(usage); return; }
@@ -59,6 +81,10 @@ async function main() {
   }
   if (a['ignore-path']) overrides.ignorePaths = a['ignore-path'];
   if (a['ignore-selector']) overrides.ignoreSelectors = a['ignore-selector'];
+  const policy = a.console === undefined ? undefined : choice('--console', a.console, CONSOLE_POLICIES, 'report');
+  if (a['fail-on-console'] && policy && policy !== 'fail-errors') throw new Error(`--fail-on-console means --console fail-errors, so it cannot be combined with --console ${policy}.\n\n${usage}`);
+  if (policy || a['fail-on-console']) overrides.consolePolicy = policy ?? 'fail-errors';
+  if (a['ignore-console']) overrides.consoleIgnore = a['ignore-console'];
   if (a.expectations) {
     if (!existsSync(a.expectations)) throw new Error(`The expectations file was not found: ${a.expectations}`);
     try { overrides.expectations = JSON.parse(await readFile(a.expectations, 'utf8')); }
@@ -87,11 +113,13 @@ async function main() {
       await writeFile(`${file}.html`, toHtml(run));
       console.log(`${target.name} [${viewport}]: ${run.error ?? `${run.issues.length} failure(s)`} -> ${file}.html`);
       for (const i of run.issues) console.log(`  FAIL ${i.page} ${i.element}`);
+      const consoleFailed = printConsole(run);
       // A run that could not start is not a pass. An unreachable page counts as a failure.
       suites.push(suiteOf(run, viewport));
       const warned = failOn === 'warnings' && run.pages.some(p => p.status === 'warning');
       if (run.error || !run.pages.length) exit = 2;
       else if ((run.issues.length || warned) && exit === 0) exit = 1;
+      if (consoleFailed && !run.error && run.pages.length) exit = Math.max(exit, 1);
     }
   }
   if (a.junit) { await mkdir(dirname(a.junit), { recursive: true }); await writeFile(a.junit, junit(suites)); }

@@ -5,6 +5,8 @@ import { Link } from '../router';
 import { useSession } from '../session';
 import { cap, getJson, plural, post, when, type Json } from '../lib';
 
+const CONSOLE_FACT: Record<string, string> = { off: 'Console not recorded', 'fail-errors': 'Fails on console errors', 'fail-all': 'Fails on any console message' };
+
 const TABS = [['projects', 'Projects'], ['history', 'History'], ['account', 'Account']] as const;
 type Tab = typeof TABS[number][0];
 const tabFromHash = (): Tab => (TABS.find(([t]) => t === location.hash.slice(1))?.[0] ?? 'projects');
@@ -110,7 +112,7 @@ export default function Settings() {
             {projects.map(p => {
               const last = lastRun(p.id);
               const important = (p.focusPages ?? []).length;
-              const facts = [important ? plural(important, 'important page') : 'No important pages set',
+              const facts = [important ? plural(important, 'important page') : 'No important pages set', ...(CONSOLE_FACT[p.consolePolicy] ? [CONSOLE_FACT[p.consolePolicy]] : []),
                 last ? `Last test ${when(last.startedAt)}: ${last.completed ? (last.problems ? plural(last.problems, 'problem') : 'no problems') : 'incomplete'}` : 'Not tested yet'];
               return (
                 <li key={p.id} className="st-card">

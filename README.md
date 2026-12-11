@@ -22,7 +22,7 @@ It runs on your computer with no paid services or API keys. A hosted mode with s
 
 | | |
 |---|---|
-| **Pages** | Follows links from your start page and reports broken links, error pages (404, 500), crashes and console errors. |
+| **Pages** | Follows links from your start page and reports broken links, error pages (404, 500), crashes and everything the browser console says. |
 | **Buttons and forms** | Clicks buttons and fills forms with empty, invalid and valid test data, then checks that something sensible happened. |
 | **Speed** | Times real page loads, lists the slowest first and gives plain advice on likely causes. |
 | **Screens** | Desktop, tablet and mobile, one after the other. |
@@ -188,6 +188,10 @@ Dry run is a safeguard, not a guarantee. A site that changes data on a GET reque
 
 Each run is compared with the last complete run for the same address, screen size and mode. Controls are matched by id, test id, name or label, so a small layout change does not show up as a new failure.
 
+### Reading console problems
+
+The **Console** filter lists what the browser console said, grouped by message. Start with the red ones: a crash or an error with a count in the hundreds usually has one cause. Each message shows the page, where it came from (`file:line`), which button was being tested when it happened, and the stack. Messages you cannot fix, such as a third-party widget, can go on the ignore list: they stay visible under "Ignored" but never fail a test. Choose how strict to be in **More options**: `report` shows everything, `fail-errors` fails a page on errors and crashes, `fail-all` also fails on warnings. On the command line use `--console` and `--ignore-console`.
+
 ## More features
 
 **Projects and sign-in.** Save a project, press **Open sign-in window**, sign in in the browser that opens, then save the session. Cookies, localStorage and IndexedDB are kept in `data/sessions/` (optionally encrypted with `SITETESTER_DATA_KEY`). That file can be used to access your account, so never share or commit it. Sign-in windows need a screen, so they work on your own computer.
@@ -218,7 +222,7 @@ An expectation for a page the test never visited is reported as *not verified*, 
     npm run cli -- --project "My app" --viewport desktop,mobile
     npm run cli -- --url https://staging.example.com --max-pages 30 --ignore-path "/admin*" --junit results.xml --fail-on warnings
 
-Options: `--out`, `--pages-only`, `--max-pages`, `--max-depth`, `--max-elements`, `--ignore-path` and `--ignore-selector` (repeatable), `--expectations <file.json>`, `--fail-on failures|warnings`, `--junit <file.xml>`, `--speed`, `--full --yes`. Run with `--help` for the list.
+Options: `--out`, `--pages-only`, `--max-pages`, `--max-depth`, `--max-elements`, `--ignore-path` and `--ignore-selector` (repeatable), `--expectations <file.json>`, `--console off|report|fail-errors|fail-all`, `--fail-on-console`, `--ignore-console` (repeatable), `--fail-on failures|warnings`, `--junit <file.xml>`, `--speed`, `--full --yes`. Run with `--help` for the list.
 Exit code: 0 no failures, 1 failures (or warnings with `--fail-on warnings`), 2 could not run.
 
 Use it in GitHub Actions with the ready-made action from this repository:
@@ -228,6 +232,7 @@ Use it in GitHub Actions with the ready-made action from this repository:
         url: https://staging.example.com
         viewport: desktop,mobile
         fail-on: failures
+        console: fail-errors
 
 It installs the app and Chromium, runs the check, and uploads the reports (and a JUnit file) as an artifact.
 

@@ -5,13 +5,19 @@ import './setup.css';
 import { Badge } from '../components/Badge';
 import { useConfirm } from '../components/Confirm';
 import { useSession } from '../session';
-import { RESULT, cap, getJson, pathOf, plural, post, useEvents, type Json } from '../lib';
+import { LEVEL_NAME, RESULT, SERIOUS, afterLoad, cap, consoleCounts, consoleGroups, consoleSentence, getJson, pathOf, plural, post, useEvents, type ConsoleGroup, type Json } from '../lib';
 
-const FIELDS = ['url', 'name', 'maxPages', 'maxDepth', 'maxElements', 'ignoreSelectors', 'ignorePaths', 'expectations', 'description', 'focusPages'] as const;
+const FIELDS = ['url', 'name', 'maxPages', 'maxDepth', 'maxElements', 'ignoreSelectors', 'ignorePaths', 'expectations', 'description', 'focusPages', 'consolePolicy', 'consoleIgnore'] as const;
 type Field = typeof FIELDS[number];
 type Form = Record<Field, string>;
-const EMPTY: Form = { url: '', name: '', maxPages: '50', maxDepth: '3', maxElements: '30', ignoreSelectors: '', ignorePaths: '', expectations: '', description: '', focusPages: '' };
-const CLEARED: Field[] = ['name', 'expectations', 'description', 'focusPages', 'ignoreSelectors', 'ignorePaths'];
+const EMPTY: Form = { url: '', name: '', maxPages: '50', maxDepth: '3', maxElements: '30', ignoreSelectors: '', ignorePaths: '', expectations: '', description: '', focusPages: '', consolePolicy: 'report', consoleIgnore: '' };
+const CLEARED: Field[] = ['name', 'expectations', 'description', 'focusPages', 'ignoreSelectors', 'ignorePaths', 'consoleIgnore'];
+const CONSOLE_CHOICES: [string, string][] = [
+  ['report', 'Show console problems in the results (default)'],
+  ['fail-errors', 'Fail a page when it has a console error or a script crash'],
+  ['fail-all', 'Fail a page on any console message, including warnings'],
+  ['off', 'Do not record the console'],
+];
 const LIMITED: Field[] = ['maxPages', 'maxDepth', 'maxElements'];
 
 const SCREENS: [string, ReactElement][] = [
@@ -44,8 +50,41 @@ function results(state: Results, a: Action): Results {
   return { order: old ? state.order : [...state.order, id], byId: { ...state.byId, [id]: entry } };
 }
 
-type Filter = 'all' | 'problem' | 'attention' | 'ok' | 'speed';
-const FILTERS: [Filter, string][] = [['all', 'All'], ['problem', 'Problems'], ['attention', 'To review'], ['ok', 'Passed'], ['speed', 'Speed']];
+type Filter = 'all' | 'problem' | 'attention' | 'ok' | 'speed' | 'console';
+const FILTERS: [Filter, string][] = [['all', 'All'], ['problem', 'Problems'], ['attention', 'To review'], ['ok', 'Passed'], ['speed', 'Speed'], ['console', 'Console']];
+
+function ConsoleItem({ g }: { g: ConsoleGroup }) {
+  const where = g.source ? `${g.source}${g.line ? ':' + g.line : ''}` : '';
+  return (
+    <li className={'con-item ' + (SERIOUS.includes(g.level) ? 'problem' : 'attention')}>
+      <p className="con-text"><span className={'badge ' + (SERIOUS.includes(g.level) ? 'problem' : 'attention')}>{LEVEL_NAME[g.level] ?? g.level}</span> <span className="con-msg">{g.text}</span>{g.count > 1 && <strong className="con-count"> seen {g.count} times</strong>}</p>
+      <p className="hint">{plural(g.pages.length, 'page')}: {g.pages.slice(0, 5).join(', ')}{g.pages.length > 5 ? ` and ${g.pages.length - 5} more` : ''}</p>
+      {where && <p className="hint">Source: {where}</p>}
+      {g.control && <p className="hint">While testing: {g.control}</p>}
+      <p className="hint">First seen {afterLoad(g.atMs)}</p>
+      {g.stack && <details><summary>Show the stack</summary><pre className="con-stack">{g.stack}</pre></details>}
+    </li>
+  );
+}
+
+function ConsoleView({ records }: { records: Json[] }) {
+  const groups = consoleGroups(records);
+  const live = groups.filter(g => !g.ignored), ignored = groups.filter(g => g.ignored);
+  const dropped = records.reduce((n, r) => n + (r.consoleDropped ?? 0), 0);
+  return (
+    <div id="consoleView" className="con-view">
+      {!groups.length && <p className="empty">The browser console is quiet so far. Errors, crashes and warnings from the pages appear here.</p>}
+      <ul>{live.map(g => <ConsoleItem key={g.key} g={g} />)}</ul>
+      {dropped > 0 && <p className="hint con-dropped">{plural(dropped, 'more message')} were not listed because a page had over 100 different ones.</p>}
+      {ignored.length > 0 && (
+        <details className="con-ignored"><summary>Ignored ({ignored.reduce((n, g) => n + g.count, 0)})</summary>
+          <p className="hint">These match your ignore list. They never fail a test.</p>
+          <ul>{ignored.map(g => <ConsoleItem key={g.key} g={g} />)}</ul>
+        </details>
+      )}
+    </div>
+  );
+}
 
 function SpeedRow({ r }: { r: Json }) {
   const perf = r.perf;
@@ -85,11 +124,13 @@ function PageRow({ entry, filter, running, open, onOpen }: { entry: Entry; filte
   // Pages that were never reached must not look as if they are still queued.
   const label = r.status === 'pending' ? (running ? 'Waiting' : 'Not reached') : r.status === 'testing' && !running ? 'Interrupted' : RESULT[r.status][0];
   const broken = entry.controls.filter(c => c.verdict === 'broken').length;
+  const con = consoleCounts([r]);
   return (
     <li className="page">
       <div className="head">
         <span className="path">{path === '/' ? '/ (home page)' : path}</span>
         <Badge tone={RESULT[r.status][1]}>{label}</Badge>
+        {con.total > 0 && <span className={'badge con-badge ' + (con.serious ? 'problem' : 'attention')} title="Console messages on this page">Console {con.total}</span>}
         {facts && <span className="meta">{facts}</span>}
         {problems.length > 0 && <details><summary>What happened</summary>{problems.map((t, i) => <p key={i}>{t}</p>)}</details>}
       </div>
@@ -163,7 +204,8 @@ export default function Home() {
     setForm(f => {
       const next = { ...f };
       for (const field of FIELDS) {
-        if (!p) { if (CLEARED.includes(field)) next[field] = ''; continue; }
+        if (!p) { if (CLEARED.includes(field)) next[field] = ''; if (field === 'consolePolicy') next[field] = 'report'; continue; }
+        if (field === 'consolePolicy') { next[field] = p[field] ?? 'report'; continue; }
         next[field] = field === 'expectations' ? (p[field].length ? JSON.stringify(p[field], null, 2) : '') : Array.isArray(p[field]) ? p[field].join('\n') : String(p[field] ?? '');
         if (LIMITED.includes(field)) next[field] = limited(field, next[field]);
       }
@@ -247,14 +289,18 @@ export default function Home() {
   const [good, review, bad] = [tone('ok'), tone('attention'), tone('problem')];
   const worst = measured.filter(r => ['very-slow', 'critical'].includes(r.perf.rating));
   const speedView = filter === 'speed';
+  const consoleView = filter === 'console';
+  const con = useMemo(() => consoleCounts(records), [records]);
+  const sentence = useMemo(() => consoleSentence(records), [records]);
   const visible = entries.filter(e => e.record && (filter === 'all' || RESULT[e.record.status][1] === filter || e.controls.some(c => RESULT[c.verdict][1] === filter)));
   const count = `${done} of ${plural(queued.length, 'page')} checked`;
+  const finished = !current.running && !stopped && queued.length > 0 && done === queued.length;
   const status = current.paused ? `Paused: ${count}` : current.running ? (queued.length ? `Testing: ${count}` : 'Starting the browser…')
     : stopped || done < queued.length ? `Stopped: ${count}` : `Finished: ${count}`;
-  const empty = speedView ? (measured.length ? 'Slowest first. Measured on this computer, so compare pages with each other.' : 'Load times appear here as pages are tested.')
+  const empty = consoleView ? '' : speedView ? (measured.length ? 'Slowest first. Measured on this computer, so compare pages with each other.' : 'Load times appear here as pages are tested.')
     : visible.length ? '' : filter === 'all' ? 'Results appear here as pages are checked.'
     : filter === 'problem' ? (current.running ? 'No problems found so far.' : 'No problems found in what was checked.') : 'Nothing in this group.';
-  const filterCount = (f: Filter) => f === 'all' ? verdicts.length : f === 'speed' ? measured.filter(r => !['fast', 'ok'].includes(r.perf.rating)).length : tone(f);
+  const filterCount = (f: Filter) => f === 'all' ? verdicts.length : f === 'speed' ? measured.filter(r => !['fast', 'ok'].includes(r.perf.rating)).length : f === 'console' ? con.total : tone(f);
 
   const list = (names: string[]) => names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
   const summary = `${testElements ? 'Tries buttons and forms' : 'Only checks that pages load'} on ${screens.length ? list(['desktop', 'tablet', 'mobile'].filter(v => screens.includes(v)).map(v => SCREEN_NAME[v].toLowerCase())) : 'no screen yet, pick one below'}, up to ${plural(Number(form.maxPages) || 0, 'page')}. ${mode === 'dry' ? 'Nothing gets submitted.' : 'Forms are really submitted.'}`;
@@ -364,7 +410,7 @@ export default function Home() {
               </div>
 
               <details className="setup-more">
-                <summary><b>More options</b><span>How many pages to check, important pages, things to skip</span></summary>
+                <summary><b>More options</b><span>How many pages to check, important pages, things to skip, console problems</span></summary>
                 <div className="more-grid">
                   <div>
                     <h3>How much to check</h3>
@@ -389,6 +435,16 @@ export default function Home() {
                     <label className="field">Elements to skip (CSS selectors), one per line <textarea id="ignoreSelectors" rows={2} placeholder=".chat-widget" value={form.ignoreSelectors} onChange={e => set('ignoreSelectors', e.target.value)} /></label>
                   </div>
                   <div>
+                    <h3>Console problems</h3>
+                    <label className="field">When the browser console shows a problem
+                      <select id="consolePolicy" value={form.consolePolicy} onChange={e => set('consolePolicy', e.target.value)}>
+                        {CONSOLE_CHOICES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                      </select>
+                    </label>
+                    <label className="field">Console messages to ignore, one per line <textarea id="consoleIgnore" rows={2} placeholder={'thirdparty-widget*\nResizeObserver loop'} value={form.consoleIgnore} onChange={e => set('consoleIgnore', e.target.value)} /></label>
+                    <p className="hint">Ignored messages are still listed under "Ignored", but they never fail a test. Use * for any text.</p>
+                  </div>
+                  <div>
                     <h3>Expected results</h3>
                     <label className="field">In JSON format (see the README) <textarea id="expectations" rows={5} spellCheck={false} placeholder={'[{"path": "/shop", "click": "#add", "expect": {"selector": "#count", "increases": true}}]'} value={form.expectations} onChange={e => set('expectations', e.target.value)} /></label>
                   </div>
@@ -404,6 +460,7 @@ export default function Home() {
           <div className="runbar">
             <div className="progress">
               <p id="status" role="status">{status}</p>
+              <p id="consoleSummary" className={'console-summary' + (con.serious ? ' problem' : '')} aria-live="polite">{finished && records.length ? (sentence ? `Finished: ${sentence}` : form.consolePolicy === 'off' ? '' : 'Finished: no console problems found') : ''}</p>
               <progress id="progress" max={Math.max(queued.length, 1)} value={done} aria-label="Pages checked" />
             </div>
             <div className="transport" hidden={!current.running}>
@@ -438,16 +495,17 @@ export default function Home() {
             <section className="results" aria-label="Results">
               <div id="health" className="health" hidden={good + review + bad === 0}>
                 <div className="bar" aria-hidden="true"><i className="g" style={{ flexGrow: good }}></i><i className="a" style={{ flexGrow: review }}></i><i className="r" style={{ flexGrow: bad }}></i></div>
-                <p id="healthText">{good} passed, {review} to review, {bad} {bad === 1 ? 'problem' : 'problems'}</p>
+                <p id="healthText">{good} passed, {review} to review, {bad} {bad === 1 ? 'problem' : 'problems'}{sentence ? `. Console: ${sentence}` : ''}</p>
               </div>
               <div id="filters" className="filters" role="group" aria-label="Filter results">
                 {FILTERS.map(([f, text]) => (
-                  <button key={f} type="button" data-filter={f} aria-pressed={filter === f} onClick={() => { setFilter(f); setOpen({}); }}>{text} <b>{filterCount(f)}</b></button>
+                  <button key={f} type="button" data-filter={f} aria-pressed={filter === f} onClick={() => { setFilter(f); setOpen({}); }}>{text} <b className={f === 'console' && con.serious ? 'red' : undefined}>{filterCount(f)}</b></button>
                 ))}
               </div>
+              {consoleView && <ConsoleView records={records} />}
               <ul id="speedList" hidden={!speedView}>{measured.map(r => <SpeedRow key={r.id} r={r} />)}</ul>
               <p id="empty" className="empty">{empty}</p>
-              <ul id="pages" hidden={speedView}>
+              <ul id="pages" hidden={speedView || consoleView}>
                 {entries.map((e, i) => e.record && (
                   <PageRow key={data.order[i]} entry={e} filter={filter} running={current.running}
                     open={open[data.order[i]] ?? filter !== 'all'} onOpen={v => setOpen(o => ({ ...o, [data.order[i]]: v }))} />

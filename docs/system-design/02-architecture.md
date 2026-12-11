@@ -67,9 +67,10 @@ flowchart TB
 | `ratelimit.ts` | Counts attempts per address with bounded memory, and works out the real client address behind proxies. | none |
 | `runner.ts` | Turns "test this site on these screens" into jobs, runs each, builds the comparison and saves it. | crawler, report, store |
 | `crawler.ts` | Starts the browser, applies the request rules (safe mode, public-only), loads pages breadth-first, collects errors and timings, streams screenshots. | interact, perf, netguard |
+| `console.ts`, `redact.ts`, `issues.ts` | Console messages: merging repeats, the 100-entry limit, ignore patterns, what each policy does to a page, and totals and groups for reports. `redact.ts` hides secrets before anything is stored. `issues.ts` words the browser's own issues in plain text. The crawler also opens a second DevTools connection for crash stacks, browser warnings and issues (Chromium only; if it fails the run continues). | safety |
 | `interact.ts` | Lists controls on a page, tries each, and returns a verdict by watching what changed. | safety |
 | `perf.ts` | Rates load time and writes advice. Pure functions. | none |
-| `report.ts` | Pure functions: summary, comparison with the previous run, HTML. | none |
+| `report.ts` | Pure functions: summary, comparison with the previous run (including new and fixed console problems), HTML with a console section. | console |
 | `store.ts` | Per-person folders, projects, runs, saved sign-ins. | fsafe, secure |
 | `fsafe.ts` | Atomic write, per-key lock, damaged-file quarantine. | none |
 | `secure.ts` | Optional AES-256-GCM for saved sign-ins. | none |

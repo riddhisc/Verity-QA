@@ -63,6 +63,8 @@ function drawProjects() {
     const facts = [];
     const important = (p.focusPages ?? []).length;
     facts.push(important ? plural(important, 'important page') : 'No important pages set');
+    const consoleFact = { off: 'Console not recorded', 'fail-errors': 'Fails on console errors', 'fail-all': 'Fails on any console message' }[p.consolePolicy];
+    if (consoleFact) facts.push(consoleFact);
     const last = lastRun(p.id);
     facts.push(last ? `Last test ${when(last.startedAt)}: ${last.completed ? (last.problems ? plural(last.problems, 'problem') : 'no problems') : 'incomplete'}` : 'Not tested yet');
     item.append(head);
