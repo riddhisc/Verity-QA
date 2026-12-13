@@ -75,6 +75,8 @@ export default function Login() {
 
   const o = options ?? {};
   const social = o.github || o.google;
+  // The owner password is the site owner's back door. It is hidden from the page when people can sign in another way; /login?admin shows it.
+  const adminLink = new URLSearchParams(location.search).has('admin');
   const [title, button, switchText, other] = COPY[mode];
   return (
     <AuthShell>
@@ -103,7 +105,7 @@ export default function Login() {
             <span className="hint" hidden={!o.open}>{switchText} <button type="button" className="link" id="switch" onClick={() => change(mode === 'signin' ? 'signup' : 'signin')}>{other}</button></span>
             <button type="button" className="link" id="forgot" hidden={mode !== 'signin'} onClick={() => change('forgot')}>Forgot password?</button>
           </div>
-          <details id="owner" hidden={!o.password} open={!!o.password && !social && !o.email}>
+          <details id="owner" hidden={!o.password || ((social || !!o.email) && !adminLink)} open={!!o.password && !social && !o.email}>
             <summary>Sign in with the owner password</summary>
             <form id="form" onSubmit={ownerSubmit}>
               <label>Owner password <input id="password" type={show ? 'text' : 'password'} autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} /></label>

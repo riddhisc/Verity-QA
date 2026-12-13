@@ -83,7 +83,7 @@ fetch('/auth/options').then(r => r.json()).then(o => {
   $('google').hidden = !o.google;
   $('emailForm').hidden = $('links').hidden = !o.email;
   $('divider').hidden = !(social && o.email);
-  $('owner').hidden = !o.password;
+  $('owner').hidden = !o.password || ((social || o.email) && !new URLSearchParams(location.search).has('admin'));
   $('owner').open = o.password && !social && !o.email;
   $('terms').hidden = !o.open;
   $('intro').textContent = o.open ? 'Each person sees only their own tests.'

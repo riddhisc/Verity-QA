@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Brand, Footer } from './Layout';
+import { Brand } from './Layout';
 
 const POINTS: [string, string][] = [
   ['Every page and button', 'It opens your pages, clicks the buttons and fills the forms like a visitor would.'],
@@ -28,7 +28,6 @@ export function AuthShell({ children }: { children: ReactNode }) {
         </aside>
         <section className="auth-main"><div className="auth-card">{children}</div></section>
       </main>
-      <Footer />
     </>
   );
 }

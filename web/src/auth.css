@@ -1,9 +1,9 @@
 /* Sign-in and reset pages: a short pitch on the left, the form on the right. Scoped to .auth so the rest of the app is unchanged. */
-.auth { max-width: none; margin: 0; padding: 0; min-height: calc(100vh - 118px); display: grid; grid-template-columns: minmax(340px, 5fr) 6fr; }
+.auth { max-width: none; margin: 0; padding: 0; height: 100vh; height: 100dvh; display: grid; grid-template-columns: minmax(340px, 5fr) 6fr; }
 .auth [hidden] { display: none !important; }
 
 /* Left side */
-.auth-side { position: relative; min-height: 640px; overflow: hidden; display: flex; flex-direction: column; gap: 40px; padding: 40px clamp(28px, 5vw, 72px); background: var(--hero); color: var(--hero-text); }
+.auth-side { position: relative; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 40px; padding: 40px clamp(28px, 5vw, 72px); background: var(--hero); color: var(--hero-text); }
 .auth-side::before { content: ""; position: absolute; inset: auto -20% -35% auto; width: 520px; height: 520px; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--signal) 30%, transparent), transparent 68%); pointer-events: none; }
 .auth-side > * { position: relative; }
 .auth-side .brand { color: #fff; font-size: 18px; }
@@ -27,7 +27,7 @@
 .auth-preview i.warn { background: var(--warn-dot); }
 
 /* Right side */
-.auth-main { display: grid; place-items: center; padding: 40px clamp(20px, 5vw, 64px); background: var(--surface); }
+.auth-main { display: grid; place-items: center; overflow-y: auto; min-height: 0; padding: 40px clamp(20px, 5vw, 64px); background: var(--surface); }
 .auth-card { width: min(100%, 420px); }
 .auth-card h1 { margin: 0; font-size: 30px; letter-spacing: -.025em; }
 .auth-card > .hint { margin: 8px 0 0; font-size: 15px; }
@@ -56,7 +56,7 @@
 
 /* Narrow screens: a slim banner on top, then the form. */
 @media (max-width: 860px) {
-  .auth { grid-template-columns: 1fr; min-height: 0; }
+  .auth { grid-template-columns: 1fr; height: auto; min-height: 100vh; min-height: 100dvh; align-content: start; }
   .auth-side { min-height: 0; gap: 14px; padding: 22px 20px 26px; }
   .auth-pitch ul, .auth-preview { display: none; }
   .auth-pitch h2 { font-size: 22px; }
@@ -98,3 +98,6 @@
 .auth-preview .pv-run { color: var(--hero-muted); opacity: 0; }
 .auth-preview .pv-done { opacity: 1; }
 @media (prefers-reduced-motion: no-preference) { .auth-preview .pv-done { opacity: 0; } .auth-preview .pv-run { opacity: 1; } }
+
+@media (min-width: 861px) { body:has(.auth) { overflow: hidden; } }
+@media (min-width: 861px) and (max-height: 760px) { .auth-preview { display: none; } .auth-side { gap: 24px; } }
