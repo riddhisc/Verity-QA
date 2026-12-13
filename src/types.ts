@@ -34,6 +34,8 @@ export interface Options extends Settings {
   speed: Speed; mode: Mode; testElements: boolean; viewport: ViewportName; storageState?: StorageState;
   /** Guest accounts: refuse any request to a private or internal address. */
   publicOnly?: boolean;
+  /** A sample file to hand to any upload button or file field. */
+  uploadFile?: string;
 }
 export type SpeedRating = 'fast' | 'ok' | 'slow' | 'very-slow' | 'critical';
 

@@ -44,7 +44,7 @@ export class Crawler {
   /** Write requests stopped by dry run. */
   blocked: string[] = [];
   /** Collects what happens while one button or form is being tried. */
-  watch?: { errors: string[]; failed: string[]; statuses: number[]; requests: number; dialogs: number };
+  watch?: { errors: string[]; failed: string[]; statuses: number[]; requests: number; dialogs: number; chooser?: boolean };
   paused = false;
   speed: Speed;
   private stopped = false;
@@ -342,6 +342,14 @@ export class Crawler {
       if (this.watch) { push(this.watch.failed, text); this.watch.statuses.push(s.status()); }
       if (s.request().isNavigationRequest() && s.frame() === this.page.mainFrame()) return;
       if (this.current) push(this.current.failedRequests, text);
+    });
+    // A button that opens the file picker gets the sample file when there is one.
+    this.page.on('filechooser', async chooser => {
+      if (this.watch) this.watch.chooser = true;
+      if (this.opts.uploadFile) {
+        this.log('Handing the sample file to the file picker');
+        await chooser.setFiles(this.opts.uploadFile).catch(() => {});
+      }
     });
     this.page.on('dialog', d => {
       if (this.watch) this.watch.dialogs++;

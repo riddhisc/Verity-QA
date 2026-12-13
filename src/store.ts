@@ -1,6 +1,6 @@
 // Everything saved on disk lives in ./data (or SITETESTER_DATA). It is never committed to Git.
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { readdir, rm } from 'node:fs/promises';
+import { readdir, rm, mkdir, writeFile, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -170,3 +170,38 @@ export async function runIds(key: string): Promise<string[]> {
 }
 
 export const loadRun = <T>(key: string, id: string) => json<T | null>(join(runDir(key), `${id.replace(/[^\w-]/g, '')}.json`), null);
+
+/** One sample file per person, offered to any upload button or file field the tester meets. */
+const SAMPLE_TYPES: Record<string, (b: Buffer) => boolean> = {
+  png: b => b.subarray(0, 4).toString('hex') === '89504e47',
+  jpg: b => b.subarray(0, 3).toString('hex') === 'ffd8ff',
+  jpeg: b => b.subarray(0, 3).toString('hex') === 'ffd8ff',
+  gif: b => b.subarray(0, 4).toString() === 'GIF8',
+  webp: b => b.subarray(0, 4).toString() === 'RIFF' && b.subarray(8, 12).toString() === 'WEBP',
+  pdf: b => b.subarray(0, 4).toString() === '%PDF',
+  txt: b => !b.includes(0),
+  csv: b => !b.includes(0),
+};
+export const SAMPLE_KINDS = Object.keys(SAMPLE_TYPES);
+const sampleDir = () => join(root(), 'sample-upload');
+
+export async function sampleFile(): Promise<{ path: string; name: string; size: number } | null> {
+  try {
+    const [name] = (await readdir(sampleDir())).filter(n => n.startsWith('sample.'));
+    if (!name) return null;
+    const path = join(sampleDir(), name);
+    return { path, name, size: (await stat(path)).size };
+  } catch { return null; }
+}
+export async function saveSample(fileName: string, data: Buffer, maxBytes: number) {
+  const ext = (/\.([a-z0-9]{2,5})$/i.exec(fileName)?.[1] ?? '').toLowerCase();
+  if (!SAMPLE_TYPES[ext]) throw new Error(`Use one of these file types: ${SAMPLE_KINDS.join(', ')}.`);
+  if (!data.length) throw new Error('That file is empty.');
+  if (data.length > maxBytes) throw new Error(`That file is too big. The limit is ${Math.round(maxBytes / 1_000_000)} MB.`);
+  if (!SAMPLE_TYPES[ext](data)) throw new Error(`That does not look like a real .${ext} file.`);
+  await deleteSample();
+  await mkdir(sampleDir(), { recursive: true });
+  await writeFile(join(sampleDir(), `sample.${ext}`), data);
+  return sampleFile();
+}
+export const deleteSample = () => rm(sampleDir(), { recursive: true, force: true });

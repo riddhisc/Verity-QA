@@ -68,6 +68,17 @@ const consolePages = {
 };
 Object.assign(pages, consolePages);
 
+// Styled checkboxes and file pickers, linked from /upload only.
+Object.assign(pages, {
+  '/upload': html('Upload and styled checkboxes', `<style>.box{position:absolute;opacity:0;width:1px;height:1px}.pill{position:relative;display:inline-block;padding:6px 12px;border:1px solid #888;cursor:pointer}.pill::after{content:"";position:absolute;inset:0}</style>
+<label class="pill"><input class="box" type="checkbox" id="milk"> Milk</label>
+<label class="pill"><input class="box" type="checkbox" id="nuts"> Nuts</label>
+<p><button id="pick" type="button" onclick="document.getElementById('hidden').click()">Upload a photo</button><input id="hidden" type="file" hidden></p>
+<p>Plain upload: <input id="plain" type="file"></p>
+<p id="out">No file yet</p>
+<script>for(const id of ['hidden','plain'])document.getElementById(id).addEventListener('change',e=>{out.textContent='Got '+e.target.files[0].name})</script>`),
+});
+
 createServer((req, res) => {
   // Slow pages for checking the speed analysis.
   if (req.url === '/slow') return void setTimeout(() => { res.writeHead(200, { 'content-type': 'text/html' }); res.end(html('Slow page')); }, 3500);

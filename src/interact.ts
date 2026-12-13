@@ -28,6 +28,7 @@ async function find(c: Crawler): Promise<Found[]> {
     const ignored = (el: Element) => ignore.some(s => { try { return !!el.closest(s); } catch { return false; } });
     // A dropdown's own text is its list of options, so it is not a useful name.
     const text = (el: any) => ((el.tagName === 'SELECT' ? '' : el.innerText) || el.getAttribute('aria-label') || el.labels?.[0]?.innerText ||
+      (['checkbox', 'radio'].includes(el.type) ? (el.closest('label')?.innerText || el.parentElement?.innerText || '') : '') ||
       (['button', 'submit', 'reset'].includes(el.type) ? el.value : '') || el.title || el.name || el.id || el.tagName.toLowerCase()).trim().slice(0, 60);
     // Icon-only buttons have no words, so also read class names, test ids, titles of things inside, and the icon an SVG <use> points to.
     // Layout class names such as Tailwind's "block" and "order-2" are not about orders or blocking anyone.
@@ -70,7 +71,7 @@ async function find(c: Crawler): Promise<Found[]> {
     skip: e.ignored ? 'Matches an ignore rule'
       : isRisky(...e.clues) ? 'Looks destructive or account-changing'
       : e.disabled ? 'Disabled or read-only'
-      : e.kind === 'file input' ? 'File uploads are not tested' : undefined,
+      : undefined,
   }));
 }
 
@@ -92,7 +93,7 @@ async function observe(c: Crawler, action: () => Promise<unknown>, rejectionExpe
   const restless = first !== before; // the page changes by itself, so changes prove nothing
   const url = c.page.url();
   const blocked = c.blocked.length;
-  const watch = c.watch = { errors: [] as string[], failed: [] as string[], statuses: [] as number[], requests: 0, dialogs: 0 };
+  const watch = c.watch = { errors: [] as string[], failed: [] as string[], statuses: [] as number[], requests: 0, dialogs: 0, chooser: false };
   c.active = who;
   try {
     await action();
@@ -110,6 +111,9 @@ async function observe(c: Crawler, action: () => Promise<unknown>, rejectionExpe
   if (c.blocked.length > blocked) {
     return { verdict: 'not-verified', detail: `Dry run blocked ${c.blocked.slice(blocked).join(', ')}` };
   }
+  if (watch.chooser && !c.opts.uploadFile) {
+    return { verdict: 'not-verified', detail: 'This opens a file picker. Add a sample file under More options, then test again.' };
+  }
   const rejected = rejectionExpected && watch.statuses.length > 0 && watch.statuses.every(s => s >= 400 && s < 500);
   if (!rejected && (watch.errors.length || watch.failed.length)) {
     return { verdict: 'broken', detail: [...watch.errors, ...watch.failed].join('; '), shot: await c.screenshot() };
@@ -120,13 +124,34 @@ async function observe(c: Crawler, action: () => Promise<unknown>, rejectionExpe
   else if (!restless && await snapshot(c).catch(() => '') !== before) effects.push('page content changed');
   if (watch.requests) effects.push(`${watch.requests} network request(s)`);
   if (watch.dialogs) effects.push('dialog shown');
+  if (watch.chooser) effects.push('sample file chosen');
   return effects.length ? { verdict: 'working', detail: effects.join(', ') }
     : { verdict: 'no-effect', detail: restless ? 'The page changes on its own; check by hand' : 'Nothing visibly happened; check by hand' };
 }
 
+/** Turns a browser error into a sentence a person can act on. */
+function explain(e: unknown): { text: string; hidden: boolean } {
+  const m = String((e as Error).message ?? e);
+  const covering = /<([^>]{1,80})>[^\n]*intercepts pointer events/.exec(m);
+  if (covering) return { text: `Another element is covering it, so a visitor could not click it (${covering[1].split(' ')[0]} on top)`, hidden: false };
+  if (/not visible|outside of the viewport|not stable/.test(m)) return { text: 'It is hidden or off screen, so a visitor could not use it', hidden: true };
+  if (/not enabled|disabled/.test(m)) return { text: 'It is disabled', hidden: true };
+  return { text: m.split('\n')[0], hidden: false };
+}
+
+/** Clicks like a visitor: if the box itself is hidden (a styled checkbox), the label next to it is what people click. */
+async function clickAsVisitor(target: ElementHandle) {
+  try { await target.click({ timeout: 2000 }); }
+  catch (e) {
+    const label = (await target.evaluateHandle((el: any) => el.labels?.[0] ?? el.closest('label') ?? null)).asElement();
+    if (!label) throw e;
+    await label.click({ timeout: 3000 });
+  }
+}
+
 async function pointAt(c: Crawler, handle: ElementHandle, what: string) {
-  await handle.scrollIntoViewIfNeeded({ timeout: 3000 });
-  const box = await handle.boundingBox();
+  await handle.scrollIntoViewIfNeeded({ timeout: 1500 }).catch(() => {});
+  const box = await handle.boundingBox().catch(() => null);
   await c.gate();
   c.log(what);
   if (box) await c.point(box);
@@ -135,12 +160,17 @@ async function pointAt(c: Crawler, handle: ElementHandle, what: string) {
 type Case = 'empty' | 'invalid' | 'valid';
 
 /** Types dummy data into a form and returns a description of what was entered. */
-async function fill(form: ElementHandle, kind: Case): Promise<string[]> {
+async function fill(form: ElementHandle, kind: Case, sample?: string): Promise<string[]> {
   const entered: string[] = [];
   for (const field of await form.$$('input, select, textarea')) {
     const info = await field.evaluate((e: any) => ({ tag: e.tagName, type: e.type as string, name: e.name || e.id || e.type,
       off: e.disabled || e.readOnly || !e.getClientRects().length }));
-    if (info.off || ['hidden', 'submit', 'button', 'reset', 'image', 'file', 'range', 'color'].includes(info.type)) continue;
+    if (info.type === 'file' && sample && kind !== 'empty') {
+      await field.setInputFiles(sample, { timeout: 2000 }).then(() => entered.push(`${info.name} = the sample file`)).catch(() => {});
+      continue;
+    }
+    if (info.type === 'file') continue; // handled above when there is a sample file
+    if (info.off || ['hidden', 'submit', 'button', 'reset', 'image', 'range', 'color'].includes(info.type)) continue;
     if (info.type === 'checkbox' || info.type === 'radio') {
       await field.setChecked(info.type === 'radio' ? true : kind !== 'empty', { timeout: 2000 }).catch(() => {});
       continue;
@@ -174,7 +204,7 @@ async function testForm(c: Crawler, r: PageResult, f: Found) {
       if (!form) { c.addElement({ ...base, steps, verdict: 'skipped', detail: 'Not found after reloading the page' }); continue; }
       await pointAt(c, form, `Filling form '${f.label}' with ${kind} input`);
       await c.clearOverlay();
-      steps.push(...(await fill(form, kind)).map(v => `Enter ${v}`));
+      steps.push(...(await fill(form, kind, c.opts.uploadFile)).map(v => `Enter ${v}`));
       const accepted = await form.evaluate((e: any) => e.noValidate || e.checkValidity());
       if (c.opts.mode === 'dry') {
         c.addElement({ ...base, steps, verdict: 'not-verified',
@@ -212,6 +242,10 @@ export async function testElements(c: Crawler, r: PageResult) {
     if (f.skip) { c.addElement({ ...base, steps, verdict: 'skipped', detail: f.skip }); continue; }
     if (index >= limit) { c.addElement({ ...base, steps, verdict: 'skipped', detail: 'Over the per-page limit' }); continue; }
     if (f.kind === 'form') { await testForm(c, r, f); continue; }
+    if (f.kind === 'file input' && !c.opts.uploadFile) {
+      c.addElement({ ...base, steps, verdict: 'not-verified', detail: 'This asks for a file. Add a sample file under More options, then test again.' });
+      continue;
+    }
     try {
       await open(c, r.url);
       const target = await c.page.$(f.selector);
@@ -222,7 +256,9 @@ export async function testElements(c: Crawler, r: PageResult) {
         if (f.kind === 'dropdown') {
           const value = await target.evaluate((e: any) => (Array.from(e.options) as any[]).find((o, i) => i !== e.selectedIndex && !o.disabled)?.value ?? null);
           if (value !== null) await target.selectOption(value, { timeout: 3000 });
-        } else if (f.kind === 'input') await target.fill(await target.evaluate((e: any) => e.type === 'number' ? '1' : e.type === 'date' ? '2026-01-15' : 'test'), { timeout: 3000 });
+        } else if (f.kind === 'file input') await target.setInputFiles(c.opts.uploadFile!, { timeout: 3000 });
+        else if (f.kind === 'checkbox' || f.kind === 'radio') await clickAsVisitor(target);
+        else if (f.kind === 'input') await target.fill(await target.evaluate((e: any) => e.type === 'number' ? '1' : e.type === 'date' ? '2026-01-15' : 'test'), { timeout: 3000 });
         else await target.click({ timeout: 3000 });
       }, false, { during: 'control', control: `${f.kind} '${f.label}'` });
       c.addElement({ ...base, steps, ...result });
@@ -230,7 +266,10 @@ export async function testElements(c: Crawler, r: PageResult) {
       if (c.page.url().startsWith(c.origin)) await c.discover(r);
     } catch (e) {
       if (c.wasStopped) throw e;
-      c.addElement({ ...base, steps, verdict: 'broken', detail: `Could not use it (covered or hidden?): ${(e as Error).message.split('\n')[0]}`, shot: await c.screenshot() });
+      const why = explain(e);
+      c.addElement(why.hidden
+        ? { ...base, steps, verdict: 'not-verified', detail: `${why.text}. It was not tested.` }
+        : { ...base, steps, verdict: 'broken', detail: `Could not use it: ${why.text}`, shot: await c.screenshot() });
     }
   }
 }

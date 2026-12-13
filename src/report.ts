@@ -120,23 +120,87 @@ ${live.length ? `<ul>${live.map(consoleItem).join('')}</ul>` : '<p>No console pr
 ${ignored.length ? `<details><summary><b>Ignored (${ignored.reduce((n, g) => n + g.count, 0)})</b></summary><p>These match the ignore list and never fail a test.</p><ul>${ignored.map(consoleItem).join('')}</ul></details>` : ''}`;
 }
 
+
+/** The numbers at the top: every page and every control counts as one check. */
+export function scoreboard(run: Pick<Run, 'pages' | 'elements'>) {
+  const pages = run.pages ?? [], elements = run.elements ?? [];
+  const n = (p: PageResult[], e: ElementResult[], statuses: string[], verdicts: string[]) =>
+    p.filter(x => statuses.includes(x.status)).length + e.filter(x => verdicts.includes(x.verdict)).length;
+  const passed = n(pages, elements, ['passed'], ['working']);
+  const failed = n(pages, elements, ['failed'], ['broken']);
+  const review = n(pages, elements, ['warning'], ['no-effect', 'not-verified']);
+  const skipped = n(pages, elements, ['skipped'], ['skipped']);
+  const total = passed + failed + review + skipped;
+  return { total, passed, failed, review, skipped, pages: pages.length, controls: elements.length };
+}
+
+/** A plain-words next step for the most common kinds of failure. */
+function advice(error: string): string {
+  if (/HTTP 404/.test(error)) return 'The address does not exist. Fix the link that leads here, or add the missing page.';
+  if (/HTTP 5\d\d/.test(error)) return 'The server failed while building this page. Look at the server logs for this address.';
+  if (/HTTP 40[13]/.test(error)) return 'The page needs a sign-in or is not allowed. Check whether visitors should be able to reach it.';
+  if (/covering it/.test(error)) return 'Something sits on top of the control, for example a banner, pop-up or invisible layer. Move it or make sure the control is not blocked.';
+  if (/Uncaught|TypeError|ReferenceError|is not defined|is not a function/.test(error)) return 'A script on the page crashed. Open the browser console on this page to see the line.';
+  if (/Failed to load resource|net::|HTTP \d{3}/.test(error)) return 'The page asked for something that did not load, such as an image, a script or an API call. Check that address.';
+  return '';
+}
+
+/** Failures grouped by page, so each page lists what is wrong with it once, in plain words. Repeats are merged. */
+function findingsByPage(run: Run): string {
+  if (!run.issues.length) return '<p>No failures detected.</p>';
+  const byPage = new Map<string, Issue[]>();
+  for (const i of run.issues) byPage.set(i.page, [...(byPage.get(i.page) ?? []), i]);
+  return [...byPage].map(([url, issues]) => {
+    const groups = new Map<string, Issue[]>();
+    for (const i of issues) groups.set(i.error, [...(groups.get(i.error) ?? []), i]);
+    const items = [...groups].map(([error, list]) => {
+      const first = list[0];
+      const tip = advice(error);
+      const names = list.map(i => i.element);
+      const title = list.length === 1 ? names[0] : `${names[0]} and ${list.length - 1} more like it`;
+      return `<article class="finding"><h4><span class="tag bad">Failed</span> ${esc(title)}</h4>
+<p><b>What happened:</b> ${esc(error)}</p>${tip ? `<p><b>What to do:</b> ${esc(tip)}</p>` : ''}
+${list.length > 1 ? `<details><summary>All ${list.length} affected</summary><ul>${names.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
+<p><b>How to see it yourself:</b></p><ol>${first.steps.map(st => `<li>${esc(st)}</li>`).join('')}</ol>
+${first.shot ? `<img alt="Screenshot of the failure" src="data:image/jpeg;base64,${esc(first.shot)}">` : ''}</article>`;
+    }).join('');
+    const safe = /^https?:\/\//.test(url) ? url : '';
+    return `<section class="page"><h3>Page: ${safe ? `<a href="${esc(safe)}" target="_blank" rel="noopener noreferrer">${esc(path(url))}</a>` : esc(url)}</h3><p class="where">${esc(url)}</p>${items}</section>`;
+  }).join('');
+}
+
+function summaryBlock(run: Run): string {
+  const t = scoreboard(run);
+  const incomplete = !run.completed;
+  const tone = t.failed ? 'bad' : t.review || incomplete ? 'warn' : 'good';
+  const headline = t.failed ? `${t.failed} ${t.failed === 1 ? 'check' : 'checks'} failed`
+    : t.review ? 'No failures, but some checks need a look'
+    : incomplete ? 'No failures so far, but the run did not finish' : 'Everything that was checked passed';
+  const card = (n: number, label: string, cls: string) => `<div class="card ${cls}"><b>${n}</b><span>${label}</span></div>`;
+  return `<section class="summary ${tone}"><h2>Result: ${esc(headline)}</h2>
+<p>${incomplete ? '<b>This run was stopped or did not finish</b>, so the numbers cover only what was reached. ' : 'The run finished. '}${t.pages} ${t.pages === 1 ? 'page' : 'pages'} and ${t.controls} ${t.controls === 1 ? 'control' : 'controls'} were checked, ${t.total} checks in all.</p>
+<div class="cards">${card(t.total, 'Total checks', '')}${card(t.passed, 'Passed', 'good')}${card(t.failed, 'Failed', 'bad')}${card(t.review, 'Need a look', 'warn')}${card(t.skipped, 'Skipped', '')}</div>
+<p class="note">Every page and every button, link or form counts as one check. “Need a look” means a page loaded slowly or with warnings, a control seemed to do nothing, or a safe-mode test could not check it automatically. “Skipped” means it matched an ignore rule or looked risky.</p></section>`;
+}
+
 export function toHtml(run: Run): string {
   const c = run.comparison;
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Verity-QA report: ${esc(run.name)}</title>
-<style>body{font:15px system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px;overflow-wrap:anywhere}article{border:1px solid #ccc;border-radius:8px;padding:0 16px;margin:12px 0}img{max-width:100%;max-height:480px;border:1px solid #ddd}details{margin:8px 0}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ddd;padding:4px 8px;text-align:left}</style>
+<style>body{font:15px system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px;overflow-wrap:anywhere}article{border:1px solid #ccc;border-radius:8px;padding:0 16px;margin:12px 0}img{max-width:100%;max-height:480px;border:1px solid #ddd}details{margin:8px 0}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ddd;padding:4px 8px;text-align:left}.summary{border:1px solid #ccc;border-radius:10px;padding:4px 18px 14px;margin:16px 0}.summary.bad{background:#fdecea;border-color:#e8a7a1}.summary.warn{background:#fff6e0;border-color:#e6c670}.summary.good{background:#e7f4ea;border-color:#9ccaa6}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px;margin:12px 0}.card{background:#fff;border:1px solid #ccc;border-radius:8px;padding:10px 12px;display:grid}.card b{font-size:28px}.card.good b{color:#1b6b34}.card.bad b{color:#b3261e}.card.warn b{color:#8a5a00}.note{font-size:13px;color:#555}.page{margin:20px 0}.where{font-size:13px;color:#555;margin:0 0 8px}.finding{border:1px solid #ccc;border-radius:8px;padding:0 16px 8px;margin:10px 0}.tag{font-size:12px;font-weight:700;padding:2px 8px;border-radius:4px}.tag.bad{background:#fdecea;color:#b3261e}</style>
 <h1>${esc(run.name)}</h1>
-<p>${esc(run.url)}<br>${esc(run.startedAt)}, ${esc(run.viewport)}, ${run.mode === 'dry' ? 'dry run' : 'full mode'}${run.completed ? '' : ', <b>incomplete run</b>'}</p>
+<p><b>Website:</b> ${/^https?:\/\//.test(run.url) ? `<a href="${esc(run.url)}" target="_blank" rel="noopener noreferrer">${esc(run.url)}</a>` : esc(run.url)}<br><b>Tested:</b> ${esc(new Date(run.startedAt).toString() === 'Invalid Date' ? run.startedAt : new Date(run.startedAt).toUTCString())}, ${esc(run.viewport)} screen, ${run.mode === 'dry' ? 'dry run' : 'full mode'}${run.completed ? '' : ', <b>incomplete run</b>'}</p>
 ${run.description ? `<p><b>About this site:</b> ${esc(run.description)}</p>` : ''}
 ${run.pages.some(p => p.focus) ? `<p><b>Important pages checked first:</b> ${run.pages.filter(p => p.focus).map(p => esc(path(p.url))).join(', ')}</p>` : ''}
 ${run.error ? `<p><b>Run error:</b> ${esc(run.error)}</p>` : ''}
+${summaryBlock(run)}
 <p><b>Pages:</b> ${esc(totals(run.totals.pages))}<br><b>Controls:</b> ${esc(totals(run.totals.elements))}<br><b>Write requests blocked:</b> ${run.blocked.length}</p>
+<h2>Failures (${run.issues.length})</h2>
+${findingsByPage(run)}
 ${consoleSection(run)}
 ${c ? `<h2>Compared with ${esc(c.previous)}</h2><h3>New</h3>${list(c.new)}<h3>Still broken</h3>${list(c.stillBroken)}<h3>Fixed</h3>${list(c.fixed)}<h3>Not retested</h3>${list(c.notRetested)}${c.consoleNew ? `<h3>New console problems</h3>${list(c.consoleNew)}<h3>Fixed console problems</h3>${list(c.consoleFixed ?? [])}` : ''}` : '<p>No earlier complete run to compare with.</p>'}
 <h2>Speed, slowest first</h2>
 ${run.pages.filter(x => x.perf).sort((a, b) => b.perf!.loadMs - a.perf!.loadMs).map(x => `<p><b>${esc((x.perf!.loadMs / 1000).toFixed(1))} s</b> (${esc(x.perf!.rating)}) ${esc(x.url)}</p>${x.perf!.suggestions.length ? list(x.perf!.suggestions) : ''}`).join('') || '<p>No full page loads were measured.</p>'}
 ${extraSections(run)}
-<h2>Failures (${run.issues.length})</h2>
-${run.issues.map(i => `<article><h3>${esc(i.element)}</h3><p><b>Page:</b> ${esc(i.page)}<br><b>Error:</b> ${esc(i.error)}</p><ol>${i.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol>${i.shot ? `<img alt="Screenshot of the failure" src="data:image/jpeg;base64,${esc(i.shot)}">` : ''}</article>`).join('') || '<p>No failures detected.</p>'}
 </html>`;
 }

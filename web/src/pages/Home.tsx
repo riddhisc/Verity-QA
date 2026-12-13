@@ -42,6 +42,48 @@ interface Entry { record?: Json; controls: Json[] }
 interface Results { order: number[]; byId: Record<number, Entry> }
 type Action = { type: 'reset' } | { type: 'page'; record: Json } | { type: 'control'; control: Json };
 const NONE: Results = { order: [], byId: {} };
+/** One sample file (a photo, a PDF) that upload buttons and file fields receive during a test. */
+function SampleFile({ guest }: { guest: boolean }) {
+  const [file, setFile] = useState<{ name?: string; size?: number; kinds?: string[] }>({});
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { getJson<typeof file>('/api/sample').then(setFile).catch(() => {}); }, []);
+  const limit = guest ? 2 : 8;
+  async function choose(picked: File | undefined) {
+    if (!picked) return;
+    setError('');
+    if (picked.size > limit * 1_000_000) return setError(`That file is too big. The limit is ${limit} MB.`);
+    setBusy(true);
+    const data = await new Promise<string>((done, fail) => {
+      const reader = new FileReader();
+      reader.onload = () => done(String(reader.result).split(',')[1] ?? '');
+      reader.onerror = () => fail(reader.error);
+      reader.readAsDataURL(picked);
+    }).catch(() => '');
+    const res = await post('/api/sample', { name: picked.name, data });
+    setBusy(false);
+    if (!res.ok) return setError(res.data.error);
+    setFile(f => ({ ...f, name: res.data.name, size: res.data.size }));
+  }
+  async function remove() {
+    await post('/api/sample/delete');
+    setFile(f => ({ kinds: f.kinds }));
+  }
+  return (
+    <div>
+      <h3>Sample file for uploads</h3>
+      <p className="hint">Some sites need a photo or a document, such as a barcode scanner or a profile picture. Choose one and Verity-QA hands it to every upload button and file field it meets. It stays in your account and is never sent anywhere except the site you test.</p>
+      {file.name
+        ? <p id="sampleName"><b>{file.name}</b> ({Math.max(1, Math.round((file.size ?? 0) / 1000))} KB) <button type="button" className="link" onClick={remove}>Remove</button></p>
+        : <p className="hint" id="sampleName">No file chosen. Upload buttons will be marked “not verified”.</p>}
+      <label className="field">{file.name ? 'Replace it' : 'Choose a file'} (up to {limit} MB{file.kinds ? `, ${file.kinds.join(', ')}` : ''})
+        <input id="sampleFile" type="file" disabled={busy} accept={file.kinds?.map(k => '.' + k).join(',')} onChange={e => { choose(e.target.files?.[0]); e.target.value = ''; }} />
+      </label>
+      <p id="sampleError" className="error" role="alert">{error}</p>
+    </div>
+  );
+}
+
 function results(state: Results, a: Action): Results {
   if (a.type === 'reset') return NONE;
   const id: number = a.type === 'page' ? a.record.id : a.control.pageId;
@@ -430,7 +472,7 @@ export default function Home() {
               </div>
 
               <details className="setup-more">
-                <summary><b>More options</b><span>How many pages to check, important pages, things to skip, console problems</span></summary>
+                <summary><b>More options</b><span>How many pages to check, important pages, a sample file for uploads, things to skip, console problems</span></summary>
                 <div className="more-grid">
                   <div>
                     <h3>How much to check</h3>
@@ -449,6 +491,7 @@ export default function Home() {
                     <label className="field">Pages that matter most, one per line <textarea id="focusPages" rows={2} placeholder={'/checkout\n/pricing'} value={form.focusPages} onChange={e => set('focusPages', e.target.value)} /></label>
                     <p className="hint">These are tested first and in more depth.</p>
                   </div>
+                  <SampleFile guest={guest} />
                   <div>
                     <h3>Leave things out</h3>
                     <label className="field">Page paths to skip, one per line <textarea id="ignorePaths" rows={2} placeholder="/admin" value={form.ignorePaths} onChange={e => set('ignorePaths', e.target.value)} /></label>

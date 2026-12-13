@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { Crawler } from '../src/crawler.ts';
 import { samePath } from '../src/interact.ts';
-import { summarise, compare, toHtml, type Run } from '../src/report.ts';
+import { summarise, compare, toHtml, scoreboard, type Run } from '../src/report.ts';
 import { failingConsole } from '../src/console.ts';
 import { suiteOf } from '../src/junit.ts';
 import type { ConsoleEntry, ElementResult, PageResult } from '../src/types.ts';
@@ -88,5 +88,25 @@ try {
   assert.ok(xmlReport.includes('<system-err>'), 'but the text is there');
   assert.equal(failures(suiteOf(withConsole('fail-all', [entry({ level: 'warning' })]), 'desktop')), 2, 'fail-all also fails on warnings');
   assert.equal(failures(suiteOf(withConsole('fail-errors', [entry({ level: 'warning' })]), 'desktop')), 1, 'fail-errors does not fail on warnings (only the page with an error)');
+  // 5. The summary at the top and the findings by page.
+  {
+    const pages = [page(), page({ id: 1, url: 'http://x.test/b', status: 'failed', httpStatus: 404 }), page({ id: 2, url: 'http://x.test/c', status: 'warning' })];
+    const elements = [
+      el({ verdict: 'working' }), el({ verdict: 'no-effect' }), el({ verdict: 'skipped' }),
+      ...[1, 2, 3].map(n => el({ url: 'http://x.test/d', kind: 'checkbox', label: 'box ' + n, verdict: 'broken', detail: 'Another element is covering it, so a visitor could not click it (label on top)', steps: ['Open http://x.test/d'] })),
+    ];
+    const r = run(pages, elements, '7');
+    assert.deepEqual(scoreboard(r), { total: 9, passed: 2, failed: 4, review: 2, skipped: 1, pages: 3, controls: 6 });
+    const doc = toHtml(r);
+    assert.match(doc, /Result: 4 checks failed/);
+    assert.match(doc, /<b>9<\/b><span>Total checks/);
+    assert.match(doc, /Page: <a href="http:\/\/x\.test\/d"/, 'each failing page is a link to the real address');
+    assert.equal((doc.match(/class="finding"/g) ?? []).length, 2, 'the three identical checkbox failures are one finding, plus the missing page');
+    assert.match(doc, /box 1 and 2 more like it/);
+    assert.match(doc, /What to do:<\/b> Something sits on top/);
+    assert.match(doc, /HTTP 404/);
+    assert.match(toHtml({ ...run([page()], [], '8'), completed: false }), /did not finish|stopped or did not finish/);
+    assert.match(toHtml(run([page()], [el({ verdict: 'working' })], '8')), /Result: Everything that was checked passed/);
+  }
   console.log('Report checks passed');
 } finally { demo.kill(); }

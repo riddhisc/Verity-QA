@@ -573,3 +573,14 @@ The interface lives in `web/` and is built with Vite into `web-dist/`, which the
 - Nothing about the API changed. The security rules did not change either: the same strict content security policy applies, so the build must not use inline scripts or styles.
 - If `web-dist/` does not exist, the server sends the original plain pages from `public/`. Delete that fallback once the React interface has been in use for a while.
 - `npm test` includes `test/ui.ts`, which drives the built interface in a real browser. It is skipped with a message when the interface has not been built (it fails instead when the `CI` variable is set).
+
+
+## Upload buttons and sample files
+
+Some pages need a file: a barcode scanner, a profile picture, a document upload. Under **More options** on Home, choose a **sample file for uploads** (png, jpg, gif, webp, pdf, txt or csv; up to 8 MB, or 2 MB on guest accounts). Verity-QA keeps one sample file per account and hands it to every upload button and file field it meets, including buttons that open the browser's file picker. Without a sample file those controls are reported as "not verified" with a note on what to do. Remove the file from the same place at any time.
+
+Styled checkboxes and switches that are hidden behind a label are clicked through the label, as a visitor would. Controls that are hidden or off screen are reported as "not verified", not as failures.
+
+## The report
+
+The HTML report opens with a result line (passed, failed, needs a look, or unfinished), then a scoreboard: total checks, passed, failed, need a look and skipped. Every page and every control counts as one check. Failures follow, grouped by page with the page's address, what happened, a plain-words suggestion, steps to reproduce and a screenshot. Identical failures on one page are merged into one finding. Console problems, comparison with the last run, speed and everything else come after.

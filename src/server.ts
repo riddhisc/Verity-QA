@@ -269,12 +269,12 @@ function broadcast(st: Live, type: string, data: unknown) {
 }
 const speedOf = (v: unknown): Speed => (v === 'slow' || v === 'fast' ? v : 'normal');
 
-async function body(req: IncomingMessage): Promise<any> {
+async function body(req: IncomingMessage, limit = 200_000): Promise<any> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > 200_000) throw new Error('Request too large');
+    if (size > limit) throw new Error('Request too large');
     chunks.push(chunk);
   }
   return size ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {};
@@ -305,6 +305,7 @@ async function buildJobs(input: any, guest: boolean): Promise<Job[]> {
         focusPages: (t.settings.focusPages ?? []).slice(0, 5) };
     }
   }
+  const sample = await store.sampleFile();
   const states = new Map(await Promise.all(targets.map(async t => [t.project, await store.loadSession(t.project)] as const)));
   return targets.flatMap(t => viewports.map(viewport => ({
     name: t.name, project: t.project,
@@ -312,6 +313,7 @@ async function buildJobs(input: any, guest: boolean): Promise<Job[]> {
       ...t.settings, viewport, speed: speedOf(input.speed), mode: input.mode === 'full' ? 'full' as const : 'dry' as const,
       testElements: input.testElements !== false, publicOnly: guest || undefined,
       storageState: states.get(t.project),
+      uploadFile: sample?.path,
     },
   })));
 }
@@ -551,6 +553,13 @@ const server = createServer(async (req, res) => {
         res.setHeader('set-cookie', `vqa_session=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax${secure}`);
         return json(200, {});
       }
+      if (path === '/api/sample') {
+        const max = guest ? 2_000_000 : 8_000_000;
+        const upload = await body(req, Math.ceil(max * 1.4) + 1000);
+        const file = await store.saveSample(String(upload.name ?? ''), Buffer.from(String(upload.data ?? ''), 'base64'), max);
+        return json(200, { name: file?.name, size: file?.size });
+      }
+      if (path === '/api/sample/delete') { await store.deleteSample(); return json(200, {}); }
       let input = await body(req);
       if (path.startsWith('/api/github/')) {
         const action = path.slice('/api/github/'.length);
@@ -607,6 +616,7 @@ const server = createServer(async (req, res) => {
     if (path === '/api/projects') {
       return json(200, (await store.projects()).map(p => ({ ...p, signedIn: existsSync(store.sessionFile(p.id)) })));
     }
+    if (path === '/api/sample') { const f = await store.sampleFile(); return json(200, f ? { name: f.name, size: f.size, kinds: store.SAMPLE_KINDS } : { kinds: store.SAMPLE_KINDS }); }
     if (path === '/api/history') return json(200, await store.history());
     if (path === '/api/state') return json(200, state(st));
     if (path === '/api/report') {
