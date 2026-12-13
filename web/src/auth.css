@@ -62,3 +62,39 @@
   .auth-pitch h2 { font-size: 22px; }
   .auth-main { padding: 28px 20px 36px; }
 }
+
+/* Motion. One short entrance, then a slow loop in the preview that shows a test running and finishing.
+   Nothing moves for people who ask their system for reduced motion. */
+@keyframes auth-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes auth-drift { 0%, 100% { transform: translate(0, 0) scale(1); } 50% { transform: translate(-60px, -40px) scale(1.12); } }
+@keyframes pv-row { 0%, 3% { opacity: 0; transform: translateY(6px); } 9%, 88% { opacity: 1; transform: none; } 95%, 100% { opacity: 0; transform: none; } }
+@keyframes pv-dot { 0%, 3% { transform: scale(0); } 9% { transform: scale(1.7); } 14%, 100% { transform: scale(1); } }
+@keyframes pv-run { 0%, 40% { opacity: 1; } 44%, 100% { opacity: 0; } }
+@keyframes pv-done { 0%, 43% { opacity: 0; } 49%, 90% { opacity: 1; } 96%, 100% { opacity: 0; } }
+@keyframes pv-bar { 0% { transform: scaleX(0); opacity: 1; } 40% { transform: scaleX(1); opacity: 1; } 46%, 100% { transform: scaleX(1); opacity: 0; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .auth-side::before { animation: auth-drift 18s ease-in-out infinite; }
+  .auth-pitch h2, .auth-pitch li, .auth-preview, .auth-card { animation: auth-rise .6s cubic-bezier(.2, .7, .2, 1) both; }
+  .auth-pitch h2 { animation-delay: .05s; }
+  .auth-pitch li:nth-child(1) { animation-delay: .2s; }
+  .auth-pitch li:nth-child(2) { animation-delay: .32s; }
+  .auth-pitch li:nth-child(3) { animation-delay: .44s; }
+  .auth-preview { animation-delay: .6s; }
+  .auth-card { animation-delay: .15s; }
+  .auth-preview .pv-row { animation: pv-row 10s ease-in-out infinite both; }
+  .auth-preview .pv-row:nth-of-type(2) { animation-delay: 1.2s; }
+  .auth-preview .pv-row:nth-of-type(3) { animation-delay: 2.4s; }
+  .auth-preview .pv-row:nth-of-type(4) { animation-delay: 3.6s; }
+  .auth-preview .pv-row i { animation: pv-dot 10s ease-out infinite both; animation-delay: inherit; }
+  .auth-preview .pv-run { animation: pv-run 10s linear infinite; }
+  .auth-preview .pv-done { animation: pv-done 10s linear infinite; }
+  .auth-preview .pv-bar { animation: pv-bar 10s ease-in-out infinite; }
+}
+.auth-preview { position: relative; overflow: hidden; }
+.auth-preview .pv-bar { position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--signal); transform-origin: left; transform: scaleX(0); opacity: 0; }
+.auth-preview .pv-head { display: grid; grid-template-columns: minmax(0, 1fr); position: relative; }
+.auth-preview .pv-head > span { grid-area: 1 / 1; display: flex; justify-content: space-between; align-items: center; }
+.auth-preview .pv-run { color: var(--hero-muted); opacity: 0; }
+.auth-preview .pv-done { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) { .auth-preview .pv-done { opacity: 0; } .auth-preview .pv-run { opacity: 1; } }

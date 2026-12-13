@@ -19,7 +19,8 @@ export function AuthShell({ children }: { children: ReactNode }) {
             <ul>{POINTS.map(([title, text]) => <li key={title}><strong>{title}</strong><span>{text}</span></li>)}</ul>
           </div>
           <div className="auth-preview" aria-hidden="true">
-            <p className="pv-head"><span>Last test</span><b>2 problems</b></p>
+            <span className="pv-bar" />
+            <p className="pv-head"><span className="pv-run">Testing 3 pages…</span><span className="pv-done"><span>Last test</span><b>2 problems</b></span></p>
             <p className="pv-row"><i className="ok" /><span>/ (home page)</span><em>1.1 s</em></p>
             <p className="pv-row"><i className="bad" /><span>/checkout</span><em>Failed</em></p>
             <p className="pv-row"><i className="warn" /><span>/pricing</span><em>Console 2</em></p>
