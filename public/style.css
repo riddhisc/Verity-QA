@@ -434,3 +434,8 @@ button:active:not(:disabled) { transform: translateY(1px); }
 .gh-counts { display: flex; flex-wrap: wrap; gap: 6px; }
 
 [data-view=start] .hero .notice { margin: 12px 0 0; max-width: 960px; font-size: 15px; font-weight: 550; }
+
+.saved-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; max-width: 960px; color: var(--hero-muted); font-size: 14px; }
+.saved-row button { border-radius: 999px; padding: 5px 14px; background: color-mix(in srgb, #fff 10%, transparent); border: 1px solid color-mix(in srgb, #fff 22%, transparent); color: #fff; font-weight: 550; }
+.saved-row button:hover:not(:disabled) { border-color: var(--signal); }
+.saved-row button[aria-pressed=true] { background: var(--signal); border-color: var(--signal); color: var(--signal-ink); }

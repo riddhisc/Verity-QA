@@ -264,7 +264,7 @@ export default function Home() {
     const res = await post('/api/projects', form);
     if (!res.ok) return notify(res.data.error);
     await loadProjects(res.data.id);
-    notify('Project saved. You can rename, delete or review it in Settings.', true);
+    notify('Project saved. It now appears under “Your saved projects” here, and in Settings.', true);
   }
   // Picking a screen when the limit is reached swaps out the one chosen first, so a click always does something.
   function toggleScreen(value: string, on: boolean) {
@@ -327,6 +327,15 @@ export default function Home() {
                 <input id="url" type="url" required placeholder="https://your-site.com" aria-label="Website address" value={form.url} onChange={e => set('url', e.target.value)} />
                 <button id="start" className="primary" disabled={current.running}>{current.running ? 'Testing…' : 'Start test'}</button>
               </div>
+              {projects.length > 0 && (
+                <div className="saved-row" role="group" aria-label="Saved projects">
+                  <span>Your saved projects:</span>
+                  {projects.map(p => (
+                    <button key={p.id} type="button" aria-pressed={projectId === p.id} disabled={current.running}
+                      onClick={() => { setProjectId(p.id); fill(p); }}>{p.name}</button>
+                  ))}
+                </div>
+              )}
               <p id="message" className={'notice' + (message.success ? ' success' : '')} role="alert">{message.text}</p>
               <p className="assure">Safe mode never submits a form or sends data. Public websites only on guest accounts.</p>
             </div>
