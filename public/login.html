@@ -26,6 +26,10 @@
       </div>
       <p id="divider" class="divider hint" hidden>or use your email</p>
       <form id="emailForm" hidden>
+        <div class="name-row" id="nameRow" hidden>
+          <label>First name <input id="firstName" autocomplete="given-name" maxlength="40"></label>
+          <label>Last name (optional) <input id="lastName" autocomplete="family-name" maxlength="40"></label>
+        </div>
         <label>Email <input id="email" type="email" autocomplete="email" required></label>
         <label id="passwordRow">Password <input id="epassword" type="password" autocomplete="current-password" minlength="8" maxlength="72"></label>
         <label class="inline" id="showRow"><input id="eshow" type="checkbox"> Show password</label>

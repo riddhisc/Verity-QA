@@ -410,3 +410,9 @@ button:active:not(:disabled) { transform: translateY(1px); }
 .gh-progress p { margin: 0 0 6px; font-weight: 550; }
 .gh-progress progress { width: 100%; height: 10px; accent-color: var(--accent); }
 .gh-progress[hidden], #status[hidden], #rateNotice[hidden] { display: none; }
+
+.name-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.name-row label, .name-row input { min-width: 0; width: 100%; box-sizing: border-box; }
+.name-row[hidden] { display: none; }
+.greeting { font-weight: 600; color: var(--ink); white-space: nowrap; }
+@media (max-width: 480px) { .name-row { grid-template-columns: 1fr; } .greeting { display: none; } }

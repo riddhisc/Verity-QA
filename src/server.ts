@@ -68,7 +68,9 @@ if (exposed && !AUTH_ON) stop('Set up sign-in (Google, GitHub, or APP_PASSWORD w
 const digest = (v: string) => createHash('sha256').update(v).digest();
 
 /** A person who is signed in. Everyone has their own data folder; owners also get every feature. */
-interface Account { key: string; label: string; owner: boolean }
+interface Account { key: string; label: string; owner: boolean; name?: string }
+/** A first name for greetings. Letters, spaces, dots, hyphens and apostrophes only, so it is safe to show anywhere. */
+const cleanName = (v: unknown, max = 40) => String(v ?? '').normalize('NFC').replace(/[^\p{L}\p{M}\s.'’-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, max);
 const OWNER: Account = { key: 'owner', label: 'owner', owner: true };
 const dirOf = (a: Account) => a.key === 'owner' ? store.DATA : join(store.DATA, 'users', a.key);
 
@@ -95,7 +97,7 @@ const revoke = (id: string, until: number) => withLock('revoked-sessions', async
 });
 /** The session cookie says who signed in and until when; it cannot be forged without the server's secrets. */
 const makeSession = (a: Account) => {
-  const payload = Buffer.from(JSON.stringify({ k: a.key, l: a.label, i: randomBytes(12).toString('hex'), e: Date.now() + SESSION_DAYS * 864e5 })).toString('base64url');
+  const payload = Buffer.from(JSON.stringify({ k: a.key, l: a.label, n: a.name || undefined, i: randomBytes(12).toString('hex'), e: Date.now() + SESSION_DAYS * 864e5 })).toString('base64url');
   return `${payload}.${sign(payload)}`;
 };
 function sessionOf(value: string): { account: Account; id: string; until: number } | null {
@@ -109,7 +111,7 @@ function sessionOf(value: string): { account: Account; id: string; until: number
     if (!/^(owner|(google|github|supabase)-[a-z0-9_-]{1,64})$/.test(s.k)) return null;
     const label = String(s.l).slice(0, 120);
     if (s.k === 'owner' && PASSWORD === '') return null;
-    return { account: { key: s.k, label, owner: isOwner(s.k, label) }, id: s.i, until: s.e };
+    return { account: { key: s.k, label, owner: isOwner(s.k, label), name: cleanName(s.n) || undefined }, id: s.i, until: s.e };
   } catch { return null; }
 }
 const accountOf = (value: string) => sessionOf(value)?.account ?? null;
@@ -167,13 +169,13 @@ async function githubAccount(code: string, redirect: string): Promise<Account | 
   const me = await (await fetch(`${API_BASE}/user`, {
     signal: AbortSignal.timeout(15_000),
     headers: { authorization: `Bearer ${token.access_token}`, accept: 'application/vnd.github+json', 'user-agent': 'verity-qa' },
-  })).json() as { login?: string; id?: number };
+  })).json() as { login?: string; id?: number; name?: string };
   const login = String(me.login ?? '').toLowerCase();
   // The number never changes, but a login name can be renamed or given to someone else. The folder is named by the number.
   if (!/^[a-z0-9-]{1,39}$/.test(login) || !Number.isSafeInteger(me.id) || (me.id as number) <= 0) return null;
   const key = `github-${me.id}`;
   await moveOldGithubFolder(login, key);
-  return { key, label: login, owner: isOwner(key, login) };
+  return { key, label: login, owner: isOwner(key, login), name: cleanName(String(me.name ?? '').split(' ')[0]) || login };
 }
 
 async function googleAccount(code: string, redirect: string): Promise<Account | null> {
@@ -185,10 +187,10 @@ async function googleAccount(code: string, redirect: string): Promise<Account | 
   if (!token.access_token) return null;
   const me = await (await fetch(GOOGLE_INFO, {
     signal: AbortSignal.timeout(15_000), headers: { authorization: `Bearer ${token.access_token}` },
-  })).json() as { sub?: string; email?: string; email_verified?: boolean };
+  })).json() as { sub?: string; email?: string; email_verified?: boolean; given_name?: string; name?: string };
   const email = String(me.email ?? '').toLowerCase();
   if (!/^\d{5,30}$/.test(String(me.sub)) || me.email_verified !== true || !/^[^\s<>"'&]+@[^\s<>"'&]+$/.test(email)) return null;
-  return { key: `google-${me.sub}`, label: email, owner: OWNER_EMAILS.includes(email) };
+  return { key: `google-${me.sub}`, label: email, owner: OWNER_EMAILS.includes(email), name: cleanName(me.given_name || String(me.name ?? '').split(' ')[0]) || undefined };
 }
 
 async function supabase(path: string, method: string, body?: unknown, token?: string) {
@@ -435,7 +437,9 @@ const server = createServer(async (req, res) => {
       if (path === '/api/auth/signup') {
         if (!goodEmail) return json(400, { error: 'Enter a valid email address.' });
         if (!goodPassword) return json(400, { error: 'Choose a password with 8 to 72 characters.' });
-        const r = await supabase(`/signup?redirect_to=${encodeURIComponent(`${origin}/login?confirmed=1`)}`, 'POST', { email, password });
+        const first = cleanName(input.firstName), last = cleanName(input.lastName);
+        if (!first) return json(400, { error: 'Enter your first name.' });
+        const r = await supabase(`/signup?redirect_to=${encodeURIComponent(`${origin}/login?confirmed=1`)}`, 'POST', { email, password, data: { first_name: first, last_name: last } });
         if (!r.ok) return json(r.status === 429 ? 429 : 400, { error: friendly(r.data) });
         return json(200, { message: 'Account created. We sent a confirmation link to your email. Open it, then sign in.' });
       }
@@ -443,7 +447,7 @@ const server = createServer(async (req, res) => {
       const signInUser = (user: any) => {
         const confirmed = String(user?.email ?? '').toLowerCase();
         if (!/^[0-9a-f-]{36}$/.test(String(user?.id)) || !user.email_confirmed_at || !confirmed) return json(401, { error: friendly({ error_code: 'email_not_confirmed' }) });
-        const account: Account = { key: `supabase-${user.id}`, label: confirmed, owner: OWNER_EMAILS.includes(confirmed) };
+        const account: Account = { key: `supabase-${user.id}`, label: confirmed, owner: OWNER_EMAILS.includes(confirmed), name: cleanName(user.user_metadata?.first_name) || undefined };
         if (!account.owner && !OPEN_SIGNUP) return json(403, { error: 'This account does not have access. Ask the owner to add it.' });
         res.setHeader('set-cookie', `vqa_session=${makeSession(account)}; Max-Age=${SESSION_DAYS * 86400}; Path=/; HttpOnly; SameSite=Lax${secure}`);
         return json(200, {});
@@ -534,7 +538,7 @@ const server = createServer(async (req, res) => {
     const guest = !me.owner;
     const st = liveOf(me.key);
     if (path === '/api/session') {
-      return json(200, { passwordProtected: AUTH_ON, user: me.label, role: guest ? 'guest' : 'owner', limits: guest ? limits.GUEST : undefined, windows: canOpenWindows() });
+      return json(200, { passwordProtected: AUTH_ON, user: me.label, name: me.name, role: guest ? 'guest' : 'owner', limits: guest ? limits.GUEST : undefined, windows: canOpenWindows() });
     }
     // From here on, everything this person reads or saves stays in their own folder.
     await store.scope.run(dirOf(me), async () => {

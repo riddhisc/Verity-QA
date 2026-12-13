@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 export type Json = any; // the server's replies are described in docs/DOCUMENTATION.md
 
 export interface Limits { maxPages: number; maxDepth: number; maxElements: number; maxViewports: number; dailyRuns: number; maxMinutes: number; maxProjects: number; githubMaxRepos: number; githubDailyScans: number }
-export interface Session { passwordProtected: boolean; user: string; role: 'owner' | 'guest'; limits?: Limits; windows?: boolean }
+export interface Session { passwordProtected: boolean; user: string; name?: string; role: 'owner' | 'guest'; limits?: Limits; windows?: boolean }
 
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 export const cap = (s: string) => s[0].toUpperCase() + s.slice(1);

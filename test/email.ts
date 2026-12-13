@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const KEY = 'sb_publishable_test';
-const users = new Map<string, { id: string; password: string; confirmed: boolean }>();
+const users = new Map<string, { id: string; password: string; confirmed: boolean; meta?: unknown }>();
 const resetsSent: string[] = [];
 const fake = createServer((req, res) => {
   const url = new URL(req.url!, 'http://x');
@@ -19,20 +19,20 @@ const fake = createServer((req, res) => {
     if (url.pathname === '/_confirm') { users.get(url.searchParams.get('email')!)!.confirmed = true; return reply(200, {}); }
     if (url.pathname === '/auth/v1/signup') {
       if (String(body.password).length < 8) return reply(422, { error_code: 'weak_password', msg: 'Password should be at least 8 characters.' });
-      if (!users.has(body.email)) users.set(body.email, { id: `00000000-0000-4000-8000-${String(users.size + 1).padStart(12, '0')}`, password: body.password, confirmed: false });
+      if (!users.has(body.email)) users.set(body.email, { id: `00000000-0000-4000-8000-${String(users.size + 1).padStart(12, '0')}`, password: body.password, confirmed: false, meta: body.data });
       return reply(200, { user: { id: 'x' } });
     }
     if (url.pathname === '/auth/v1/token') {
       const u = users.get(body.email);
       if (!u || u.password !== body.password) return reply(400, { error_code: 'invalid_credentials' });
       if (!u.confirmed) return reply(400, { error_code: 'email_not_confirmed' });
-      return reply(200, { access_token: `tok-${u.id}`, user: { id: u.id, email: body.email, email_confirmed_at: '2026-01-01T00:00:00Z' } });
+      return reply(200, { access_token: `tok-${u.id}`, user: { id: u.id, email: body.email, email_confirmed_at: '2026-01-01T00:00:00Z', user_metadata: u.meta } });
     }
     if (url.pathname === '/auth/v1/recover') { resetsSent.push(body.email); return reply(200, {}); }
     if (url.pathname === '/auth/v1/user' && req.method === 'GET') {
       const id = String(req.headers.authorization).replace('Bearer tok-', '');
       const u = [...users.entries()].find(([, x]) => x.id === id);
-      return u ? reply(200, { id: u[1].id, email: u[0], email_confirmed_at: u[1].confirmed ? '2026-01-01T00:00:00Z' : null }) : reply(401, { error_code: 'bad_jwt' });
+      return u ? reply(200, { id: u[1].id, email: u[0], email_confirmed_at: u[1].confirmed ? '2026-01-01T00:00:00Z' : null, user_metadata: u[1].meta }) : reply(401, { error_code: 'bad_jwt' });
     }
     if (url.pathname === '/auth/v1/user' && req.method === 'PUT') {
       const id = String(req.headers.authorization).replace('Bearer tok-', '');
@@ -69,14 +69,15 @@ try {
   assert.equal((await call('/reset')).code, 200);
 
   // Sign up, with checks on what is typed.
-  assert.match(message(await api('signup', { email: 'not-an-email', password: 'long-enough-pw' })), /valid email/);
-  assert.match(message(await api('signup', { email: 'ann@example.com', password: 'short' })), /8 to 72/);
-  assert.match(message(await api('signup', { email: 'ann@example.com', password: 'x'.repeat(73) })), /8 to 72/);
-  assert.equal((await api('signup', { email: 'ann@example.com', password: 'long-enough-pw' }, { origin: 'https://evil.example.org' })).code, 403);
-  const signup = await api('signup', { email: 'Ann@Example.com', password: 'long-enough-pw' });
+  assert.match(message(await api('signup', { email: 'not-an-email', password: 'long-enough-pw', firstName: 'Ann', lastName: 'Lee' })), /valid email/);
+  assert.match(message(await api('signup', { email: 'ann@example.com', password: 'short', firstName: 'Ann', lastName: 'Lee' })), /8 to 72/);
+  assert.match(message(await api('signup', { email: 'ann@example.com', password: 'x'.repeat(73), firstName: 'Ann', lastName: 'Lee' })), /8 to 72/);
+  assert.equal((await api('signup', { email: 'ann@example.com', password: 'long-enough-pw', firstName: 'Ann', lastName: 'Lee' }, { origin: 'https://evil.example.org' })).code, 403);
+  assert.match(message(await api('signup', { email: 'ann@example.com', password: 'long-enough-pw' })), /first name/);
+  const signup = await api('signup', { email: 'Ann@Example.com', password: 'long-enough-pw', firstName: 'Ann', lastName: 'Lee' });
   assert.equal(signup.code, 200); assert.match(message(signup), /confirmation link/);
   // Same answer for an address that already has an account.
-  assert.equal((await api('signup', { email: 'ann@example.com', password: 'another-password' })).code, 200);
+  assert.equal((await api('signup', { email: 'ann@example.com', password: 'another-password', firstName: 'Ann', lastName: 'Lee' })).code, 200);
 
   // Sign in: not until the email is confirmed, and not with a wrong password.
   const login = (email: string, password: string) => api('login', { email, password });
@@ -89,11 +90,11 @@ try {
   assert.match(ok.cookies.join(), /HttpOnly.*SameSite=Lax.*Secure/);
   const ann = cookieOf(ok);
   const me = JSON.parse((await call('/api/session', { cookie: ann })).text);
-  assert.equal(me.user, 'ann@example.com'); assert.equal(me.role, 'guest');
+  assert.equal(me.user, 'ann@example.com'); assert.equal(me.role, 'guest'); assert.equal(me.name, 'Ann');
   assert.equal((await call('/', { cookie: ann })).code, 200);
 
   // The confirmation link signs the person straight in.
-  await api('signup', { email: 'dee@example.com', password: 'long-enough-pw' });
+  await api('signup', { email: 'dee@example.com', password: 'long-enough-pw', firstName: 'Ann', lastName: 'Lee' });
   const dee = `tok-${users.get('dee@example.com')!.id}`;
   assert.equal((await api('session', { token: dee })).code, 401, 'not confirmed yet');
   users.get('dee@example.com')!.confirmed = true;
@@ -105,7 +106,7 @@ try {
   assert.equal((await api('session', { token: dee }, { origin: 'https://evil.example.org' })).code, 403);
 
   // The owner email gets every feature. Another person gets their own empty workspace.
-  await api('signup', { email: 'boss@example.com', password: 'boss-password-1' });
+  await api('signup', { email: 'boss@example.com', password: 'boss-password-1', firstName: 'Ann', lastName: 'Lee' });
   users.get('boss@example.com')!.confirmed = true;
   const boss = cookieOf(await login('boss@example.com', 'boss-password-1'));
   assert.equal(JSON.parse((await call('/api/session', { cookie: boss })).text).role, 'owner');

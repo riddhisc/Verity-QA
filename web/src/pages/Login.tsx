@@ -15,6 +15,8 @@ export default function Login() {
   const [notice, setNotice] = useState('');
   const [emessage, setEmessage] = useState('');
   const [message, setMessage] = useState('');
+  const [first, setFirst] = useState('');
+  const [last, setLast] = useState('');
   const [email, setEmail] = useState('');
   const [epassword, setEpassword] = useState('');
   const [eshow, setEshow] = useState(false);
@@ -55,7 +57,7 @@ export default function Login() {
     setEmessage('');
     setSending(true);
     const path = { signin: 'login', signup: 'signup', forgot: 'forgot' }[mode];
-    const { ok, data } = await post('/api/auth/' + path, { email, password: epassword });
+    const { ok, data } = await post('/api/auth/' + path, { email, password: epassword, firstName: first, lastName: last });
     if (ok && mode === 'signin') { location.href = '/'; return; }
     if (ok) { change('signin'); setNotice(data.message); setEpassword(''); }
     else setEmessage(data.error ?? 'Could not complete that. Please try again.');
@@ -85,6 +87,10 @@ export default function Login() {
           </div>
           <p id="divider" className="divider hint" hidden={!(social && o.email)}>or use your email</p>
           <form id="emailForm" hidden={!o.email} onSubmit={emailSubmit}>
+            <div className="name-row" id="nameRow" hidden={mode !== 'signup'}>
+              <label>First name <input id="firstName" autoComplete="given-name" maxLength={40} required={mode === 'signup'} value={first} onChange={e => setFirst(e.target.value)} /></label>
+              <label>Last name (optional) <input id="lastName" autoComplete="family-name" maxLength={40} value={last} onChange={e => setLast(e.target.value)} /></label>
+            </div>
             <label>Email <input id="email" type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} /></label>
             <label id="passwordRow" hidden={mode === 'forgot'}>Password
               <input id="epassword" type={eshow ? 'text' : 'password'} autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} minLength={8} maxLength={72} required={mode !== 'forgot'} value={epassword} onChange={e => setEpassword(e.target.value)} />

@@ -37,7 +37,7 @@ function Topbar({ actions }: { actions?: ReactNode }) {
       </nav>
       <div className="topbar-actions">
         {actions}
-        {s.passwordProtected && s.user && s.user !== 'owner' && <span className="hint">{s.user}</span>}
+        {s.passwordProtected && s.user && s.user !== 'owner' && <span className="greeting" title={s.user}>Hi, {s.name || 'there'}!</span>}
         {s.passwordProtected && <button onClick={signOut}>Sign out</button>}
       </div>
     </header>

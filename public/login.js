@@ -29,6 +29,8 @@ const copy = {
 };
 function setMode(next) {
   mode = next;
+  $('nameRow').hidden = next !== 'signup';
+  $('firstName').required = next === 'signup';
   const [title, button, text, other] = copy[next];
   $('title').textContent = title;
   $('submit').textContent = button;
@@ -52,7 +54,7 @@ $('emailForm').onsubmit = async e => {
   submit.disabled = true;
   try {
     const path = { signin: 'login', signup: 'signup', forgot: 'forgot' }[mode];
-    const { ok, data } = await post('/api/auth/' + path, { email: $('email').value, password: $('epassword').value });
+    const { ok, data } = await post('/api/auth/' + path, { email: $('email').value, password: $('epassword').value, firstName: $('firstName').value, lastName: $('lastName').value });
     if (ok && mode === 'signin') { location.href = '/'; return; }
     if (ok) { setMode('signin'); notice(data.message); $('epassword').value = ''; }
     else $('emessage').textContent = data.error ?? 'Could not complete that. Please try again.';

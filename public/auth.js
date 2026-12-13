@@ -4,8 +4,9 @@ fetch('/api/session').then(r => r.json()).then(s => {
   const bar = document.querySelector('.topbar-actions') ?? document.querySelector('.topbar');
   if (s.user && s.user !== 'owner') {
     const who = document.createElement('span');
-    who.className = 'hint';
-    who.textContent = s.user;
+    who.className = 'greeting';
+    who.title = s.user;
+    who.textContent = `Hi, ${s.name || 'there'}!`;
     bar.append(who);
   }
   if (s.role === 'guest') {
