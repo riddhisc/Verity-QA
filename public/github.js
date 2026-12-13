@@ -82,19 +82,30 @@ function draw() {
   const done = list.filter(r => r.status === 'done' || r.status === 'error').length;
   const failedScans = list.filter(r => r.status === 'error').length;
   const total = list.reduce((n, r) => n + r.workflows.length, 0);
-  $('status').textContent = {
-    idle: '', running: `Scanning ${run.target}: ${done} of ${run.totalRepos ?? '…'} repositories done`, stopping: 'Stopping…',
-    stopped: `Stopped after ${done} of ${run.totalRepos ?? 0} repositories.`, error: `The scan stopped early: ${run.error}`,
-    finished: `Finished: ${total} workflows in ${list.length} repositories checked.` + (failedScans ? ` ${failedScans} could not be read.` : ''),
-  }[run.status];
+  const limited = run.status === 'error' && /rate limit/i.test(run.error || '');
+  $('status').textContent = ({
+    idle: '', running: `Reading ${run.target} from GitHub…`, stopping: 'Stopping…', stopped: 'Stopped.',
+    error: limited ? '' : run.error,
+    finished: failedScans ? 'The repository could not be read.' : `Finished: ${total} workflow${total === 1 ? '' : 's'} checked in ${list[0] ? list[0].name : run.target}.`,
+  })[run.status] || '';
+  const notice = $('rateNotice');
+  notice.hidden = !limited;
+  if (limited) {
+    const at = run.rateLimit && run.rateLimit.resetAt ? new Date(run.rateLimit.resetAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+    notice.textContent = 'GitHub’s free limit is used up for now. Without a token GitHub allows 60 requests an hour, shared by everyone using this site. ' + (at ? `It resets at ${at}. ` : '') + 'The site owner can raise it to 5,000 an hour by setting GITHUB_TOKEN on the server.';
+  }
+  const scanning = list.find(r => r.status === 'scanning');
+  $('progress').hidden = !active;
+  $('step').textContent = scanning && scanning.step ? scanning.step : `Reading ${run.target || ''} from GitHub…`;
+  if (scanning && scanning.stepTotal) $('bar').value = (scanning.stepDone || 0) / scanning.stepTotal; else $('bar').removeAttribute('value');
+  $('status').hidden = active;
   $('needsBox').hidden = $('allBox').hidden = !list.length;
   // Say "nothing needs action" only about what was really read.
   $('none').textContent = needs.length ? '' : active || run.status !== 'finished' || failedScans ? 'Nothing found in what was read so far.' : 'No workflow needs a re-run or a fix.';
   $('start').disabled = active;
   $('stop').hidden = !active;
   const left = run.rateLimit ? ` Requests left this hour: ${run.rateLimit.remaining} of ${run.rateLimit.limit}.` : '';
-  const skipped = (run.skippedForks || 0) + (run.skippedArchived || 0) ? ` Skipped ${run.skippedForks} forks and ${run.skippedArchived} archived.` : '';
-  $('access').textContent = (run.authenticated ? 'Using the GITHUB_TOKEN set on this computer.' : 'Public repositories only. Without a GITHUB_TOKEN, GitHub allows 60 requests an hour.') + left + skipped + ' This only reads from GitHub.';
+  $('access').textContent = (run.authenticated ? 'Using the GITHUB_TOKEN set on this computer.' : 'Public repositories only. Without a GITHUB_TOKEN, GitHub allows 60 requests an hour.') + left + ' This only reads from GitHub.';
 }
 
 async function post(action, data = {}) {
@@ -106,8 +117,13 @@ async function post(action, data = {}) {
 }
 $('form').onsubmit = e => {
   e.preventDefault();
+  const text = $('input').value.trim().replace(/^(https?:\/\/)?(www\.)?github\.com\//i, '').replace(/^\/+/, '');
+  if (text.split('/').filter(Boolean).length < 2) {
+    $('message').textContent = text ? 'That is a profile link. Paste a link to one repository, like https://github.com/riddhisc/Verity-QA.' : 'Paste a link to one repository, like https://github.com/riddhisc/Verity-QA.';
+    return;
+  }
   try { localStorage.setItem('github-input', $('input').value); } catch {}
-  post('start', { input: $('input').value, maxRepos: $('maxRepos').value, includeForks: $('forks').checked });
+  post('start', { input: $('input').value, maxRepos: 1, includeForks: false });
 };
 $('stop').onclick = () => post('stop');
 try { $('input').value = localStorage.getItem('github-input') ?? ''; } catch {}

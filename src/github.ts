@@ -292,6 +292,7 @@ export class GithubScan {
 
   private async scanRepo(rep: RepoReport): Promise<void> {
     rep.status = 'scanning';
+    rep.step = 'Reading the repository’s workflow runs';
     this.events.onRepo(rep);
     try {
       const enc = rep.fullName.split('/').map(encodeURIComponent).join('/');
@@ -311,6 +312,9 @@ export class GithubScan {
       }
 
       const workflows: WorkflowReport[] = [];
+      rep.stepTotal = groups.size; rep.stepDone = 0;
+      rep.step = groups.size ? `Checking ${groups.size} workflow${groups.size === 1 ? '' : 's'}` : 'No workflow runs found';
+      this.events.onRepo(rep);
       for (const [id, wfRuns] of groups) {
         wfRuns.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
         let failedJobs: FailedJob[] = [];
@@ -323,6 +327,8 @@ export class GithubScan {
           id, name: first.name || first.path || `Workflow ${id}`, path: first.path ?? '',
           ...analyseWorkflow(wfRuns, failedJobs, onDefault, rep.defaultBranch),
         });
+        rep.stepDone = workflows.length;
+        this.events.onRepo(rep);
       }
       const order = (w: WorkflowReport) => SEVERITY.indexOf(w.state);
       workflows.sort((a, b) => order(a) - order(b) || a.name.localeCompare(b.name));
@@ -331,6 +337,7 @@ export class GithubScan {
       rep.state = worstState(workflows.map((w) => w.state));
       rep.note = workflows.length === 0 ? 'No workflow runs found. The repository may not use GitHub Actions.' : undefined;
       rep.status = 'done';
+      rep.step = undefined;
     } catch (err) {
       if (this.stopRequested) { rep.status = 'pending'; }
       else {
@@ -381,10 +388,9 @@ export class GithubScan {
     if (res.ok) return (await res.json()) as T;
     if (res.status === 401) throw new GithubApiError('GitHub rejected GITHUB_TOKEN (it may be wrong or expired).', 401, true);
     if (res.status === 429 || (res.status === 403 && remaining === '0')) {
-      const when = reset ? new Date(Number(reset) * 1000).toLocaleTimeString() : 'later';
       throw new GithubApiError(
-        `GitHub rate limit reached; it resets at ${when}. ` +
-        (this.token ? '' : 'Set GITHUB_TOKEN before starting Verity-QA to raise the limit from 60 to 5,000 requests per hour.'),
+        'GitHub rate limit reached. ' +
+        (this.token ? '' : 'Without a token GitHub allows only 60 requests an hour for everyone using this site. The site owner can raise it to 5,000 by setting GITHUB_TOKEN.'),
         res.status, true,
       );
     }

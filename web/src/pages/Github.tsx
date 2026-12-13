@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Badge } from '../components/Badge';
 import { useSession } from '../session';
-import { post, remember, useEvents, type Json } from '../lib';
+import { plural, post, remember, useEvents, type Json } from '../lib';
 
 const STATE: Record<string, [string, string]> = { failing: ['Failing', 'problem'], warning: ['Needs a look', 'attention'], running: ['Running', 'active'], passing: ['Healthy', 'ok'], unknown: ['No workflows', ''] };
 const VERDICT: Record<string, [string, string]> = { fix: ['Fix first', 'problem'], investigate: ['Look into it', 'attention'], rerun: ['Re-run it', 'attention'], ok: ['Healthy', 'ok'], wait: ['Running now', 'active'], none: ['No runs', ''] };
@@ -31,11 +31,8 @@ export default function Github() {
   const session = useSession();
   const guest = session.role === 'guest';
   const limits = session.limits;
-  const guestMax = guest && limits ? limits.githubMaxRepos : undefined;
 
   const [input, setInput] = useState(remember.get('github-input') ?? '');
-  const [maxRepos, setMaxRepos] = useState(guestMax ? String(Math.min(30, guestMax)) : '30');
-  const [forks, setForks] = useState(false);
   const [message, setMessage] = useState('');
   const [run, setRun] = useState<Json>({ status: 'idle' });
   const [repos, setRepos] = useState<Record<string, Json>>({});
@@ -58,8 +55,13 @@ export default function Github() {
 
   async function start() {
     setMessage('');
+    const text = input.trim().replace(/^(https?:\/\/)?(www\.)?github\.com\//i, '').replace(/^\/+/, '');
+    if (text.split('/').filter(Boolean).length < 2) {
+      setMessage(text ? 'That is a profile link. Paste a link to one repository, like https://github.com/riddhisc/Verity-QA.' : 'Paste a link to one repository, like https://github.com/riddhisc/Verity-QA.');
+      return;
+    }
     remember.set('github-input', input);
-    const res = await post('/api/github/start', { input, maxRepos, includeForks: forks });
+    const res = await post('/api/github/start', { input, maxRepos: 1, includeForks: false });
     if (!res.ok) setMessage(res.data.error);
   }
   async function stop() {
@@ -78,13 +80,16 @@ export default function Github() {
   const failedScans = list.filter(r => r.status === 'error').length;
   const total = list.reduce((n, r) => n + r.workflows.length, 0);
   const status = ({
-    idle: '', running: `Scanning ${run.target}: ${done} of ${run.totalRepos ?? '…'} repositories done`, stopping: 'Stopping…',
-    stopped: `Stopped after ${done} of ${run.totalRepos ?? 0} repositories.`, error: `The scan stopped early: ${run.error}`,
-    finished: `Finished: ${total} workflows in ${list.length} repositories checked.` + (failedScans ? ` ${failedScans} could not be read.` : ''),
+    idle: '', running: `Reading ${run.target} from GitHub…`, stopping: 'Stopping…',
+    stopped: 'Stopped.', error: '',
+    finished: failedScans ? 'The repository could not be read.' : `Finished: ${plural(total, 'workflow')} checked in ${list[0]?.name ?? run.target}.`,
   } as Record<string, string>)[run.status] ?? '';
-  const left = run.rateLimit ? ` Requests left this hour: ${run.rateLimit.remaining} of ${run.rateLimit.limit}.` : '';
-  const skipped = (run.skippedForks || 0) + (run.skippedArchived || 0) ? ` Skipped ${run.skippedForks} forks and ${run.skippedArchived} archived.` : '';
-  const access = (run.authenticated ? 'Using the GITHUB_TOKEN set on this computer.' : 'Public repositories only. Without a GITHUB_TOKEN, GitHub allows 60 requests an hour.') + left + skipped + ' This only reads from GitHub.';
+  const left = run.rateLimit ? `Requests left this hour: ${run.rateLimit.remaining} of ${run.rateLimit.limit}.` : '';
+  const access = run.authenticated ? 'Reads public repositories using the site’s GitHub token.' : 'Reads public repositories only. GitHub allows 60 requests an hour without a token, shared by everyone using this site.';
+  const rateLimited = run.status === 'error' && /rate limit/i.test(run.error ?? '');
+  const resetAt = run.rateLimit?.resetAt ? new Date(run.rateLimit.resetAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+  const scanning = list.find(r => r.status === 'scanning');
+  const bar = scanning?.stepTotal ? (scanning.stepDone ?? 0) / scanning.stepTotal : undefined;
   // Say "nothing needs action" only about what was really read.
   const none = needs.length ? '' : active || run.status !== 'finished' || failedScans ? 'Nothing found in what was read so far.' : 'No workflow needs a re-run or a fix.';
 
@@ -94,38 +99,39 @@ export default function Github() {
         <summary>How this works</summary>
         <div className="how-body">
           <ol className="how-steps">
-            <li><b>Paste a GitHub link</b><span>A profile link, such as github.com/riddhisc, checks all of that person’s public repositories. A repository link, such as github.com/riddhisc/Verity-QA, checks just that one.</span></li>
-            <li><b>Press Scan workflows</b><span>Verity-QA asks GitHub for the latest runs of each repository’s automated checks (GitHub Actions). It only reads. Nothing in your repositories is changed.</span></li>
+            <li><b>Paste a repository link</b><span>Open the repository on GitHub and copy its address from the browser, such as github.com/riddhisc/Verity-QA. One repository at a time.</span></li>
+            <li><b>Press Scan workflows</b><span>Verity-QA asks GitHub for the latest runs of the repository’s automated checks (GitHub Actions). It only reads. Nothing in your repository is changed. This takes a few seconds.</span></li>
             <li><b>Read what needs action</b><span>Each workflow is marked Healthy, Needs a look or Failing, with plain advice, the step that failed and a link to the run on GitHub.</span></li>
           </ol>
           <p className="how-note">Good to know: it shows results only for repositories that use GitHub Actions (they have a <code>.github/workflows</code> folder), and only public ones. It does not test your website. For that, use Home.</p>
           <p className="how-try"><span className="hint">Try it:</span>
-            <button type="button" onClick={() => setInput('https://github.com/riddhisc')}>All repositories of riddhisc</button>
-            <button type="button" onClick={() => setInput('https://github.com/riddhisc/Verity-QA')}>Just riddhisc/Verity-QA</button>
+            <button type="button" onClick={() => setInput('https://github.com/riddhisc/Verity-QA')}>riddhisc/Verity-QA</button>
           </p>
         </div>
       </details>
 
       <form id="form" className="card" onSubmit={e => { e.preventDefault(); start(); }}>
         <div className="address">
-          <input id="input" required placeholder="Paste a profile or repository link, e.g. https://github.com/riddhisc" aria-label="GitHub profile or repository link" spellCheck={false} value={input} onChange={e => setInput(e.target.value)} />
+          <input id="input" required placeholder="https://github.com/owner/repository" aria-label="GitHub repository link" spellCheck={false} value={input} onChange={e => setInput(e.target.value)} />
           <button id="start" className="primary" disabled={active}>Scan workflows</button>
           <button id="stop" type="button" className="danger" hidden={!active} onClick={stop}>Stop</button>
         </div>
-        <div className="choices">
-          <label className="inline">Repositories at most
-            <input id="maxRepos" type="number" min={1} max={guestMax ?? 200} value={maxRepos}
-              onChange={e => setMaxRepos(guestMax && Number(e.target.value) > guestMax ? String(guestMax) : e.target.value)} />
-          </label>
-          <label className="inline" title={guest ? 'Not available for guest accounts' : undefined}>
-            <input id="forks" type="checkbox" checked={forks} disabled={guest} onChange={e => setForks(e.target.checked)} /> Include forks
-          </label>
-        </div>
-        {guest && limits && <p className="hint">Guest accounts can scan up to {limits.githubMaxRepos} public repositories at a time, {limits.githubDailyScans} scans a day.</p>}
-        <p id="access" className="hint">{access}</p>
+        {guest && limits && <p className="hint">Guest accounts can scan {limits.githubDailyScans} repositories a day.</p>}
+        <p id="access" className="hint">{access} {left}</p>
       </form>
       <p id="message" className="notice" role="alert">{message}</p>
-      <p id="status" role="status">{status}</p>
+      {rateLimited && (
+        <div id="rateNotice" className="notice bad" role="alert">
+          <b>GitHub’s free limit is used up for now.</b>
+          <span> Without a token GitHub allows 60 requests an hour, shared by everyone using this site. {resetAt ? `It resets at ${resetAt}. ` : ''}The site owner can raise it to 5,000 an hour by setting GITHUB_TOKEN on the server.</span>
+        </div>
+      )}
+      {run.status === 'error' && !rateLimited && <p id="runError" className="notice bad" role="alert">{run.error}</p>}
+      <div id="progress" className="gh-progress" hidden={!active}>
+        <p>{scanning?.step ?? status}</p>
+        <progress aria-label="Scan progress" max={1} value={bar} />
+      </div>
+      <p id="status" role="status" hidden={active}>{status}</p>
 
       <section id="needsBox" className="card" hidden={!list.length}>
         <h2>Needs action</h2>
@@ -146,7 +152,7 @@ export default function Github() {
       </section>
 
       <section id="allBox" className="card" hidden={!list.length}>
-        <h2>All repositories</h2>
+        <h2>Workflows</h2>
         <ul id="repos">
           {sorted.map(repo => {
             const state: [string, string] = repo.status === 'done' ? STATE[repo.state] : repo.status === 'error' ? ['Could not scan', 'problem'] : repo.status === 'scanning' ? ['Scanning', 'active'] : ['Waiting', ''];

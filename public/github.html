@@ -18,33 +18,30 @@
       <summary>How this works</summary>
       <div class="how-body">
         <ol class="how-steps">
-          <li><b>Paste a GitHub link</b><span>A profile link, such as github.com/riddhisc, checks all of that person’s public repositories. A repository link, such as github.com/riddhisc/Verity-QA, checks just that one.</span></li>
-          <li><b>Press Scan workflows</b><span>Verity-QA asks GitHub for the latest runs of each repository’s automated checks (GitHub Actions). It only reads. Nothing in your repositories is changed.</span></li>
+          <li><b>Paste a repository link</b><span>Open the repository on GitHub and copy its address from the browser, such as github.com/riddhisc/Verity-QA. One repository at a time.</span></li>
+          <li><b>Press Scan workflows</b><span>Verity-QA asks GitHub for the latest runs of the repository’s automated checks (GitHub Actions). It only reads. Nothing in your repository is changed. This takes a few seconds.</span></li>
           <li><b>Read what needs action</b><span>Each workflow is marked Healthy, Needs a look or Failing, with plain advice, the step that failed and a link to the run on GitHub.</span></li>
         </ol>
         <p class="how-note">Good to know: it shows results only for repositories that use GitHub Actions (they have a <code>.github/workflows</code> folder), and only public ones. It does not test your website. For that, use Home.</p>
         <p class="how-try"><span class="hint">Try it:</span>
-          <button type="button" data-fill="https://github.com/riddhisc">All repositories of riddhisc</button>
-          <button type="button" data-fill="https://github.com/riddhisc/Verity-QA">Just riddhisc/Verity-QA</button>
+          <button type="button" data-fill="https://github.com/riddhisc/Verity-QA">riddhisc/Verity-QA</button>
         </p>
       </div>
     </details>
     <form id="form" class="card">
       <div class="address">
-        <input id="input" required placeholder="Paste a profile or repository link, e.g. https://github.com/riddhisc" aria-label="GitHub profile or repository link" spellcheck="false">
+        <input id="input" required placeholder="https://github.com/owner/repository" aria-label="GitHub repository link" spellcheck="false">
         <button id="start" class="primary">Scan workflows</button>
         <button id="stop" type="button" class="danger" hidden>Stop</button>
-      </div>
-      <div class="choices">
-        <label class="inline">Repositories at most <input id="maxRepos" type="number" min="1" max="200" value="30"></label>
-        <label class="inline"><input id="forks" type="checkbox"> Include forks</label>
       </div>
       <p id="access" class="hint"></p>
     </form>
     <p id="message" class="notice" role="alert"></p>
+    <div id="rateNotice" class="notice bad" role="alert" hidden></div>
+    <div id="progress" class="gh-progress" hidden><p id="step"></p><progress id="bar" aria-label="Scan progress" max="1"></progress></div>
     <p id="status" role="status"></p>
     <section id="needsBox" class="card" hidden><h2>Needs action</h2><p id="none" class="hint"></p><ul id="needs"></ul></section>
-    <section id="allBox" class="card" hidden><h2>All repositories</h2><ul id="repos"></ul></section>
+    <section id="allBox" class="card" hidden><h2>Workflows</h2><ul id="repos"></ul></section>
   </main>
   <script src="/github.js"></script>
   <script src="/auth.js"></script>

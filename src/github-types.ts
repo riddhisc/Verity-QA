@@ -57,6 +57,10 @@ export interface RepoReport {
   workflows: WorkflowReport[];
   error?: string;
   note?: string;
+  /** What is being read right now, in plain words, and how far along it is. Only while status is 'scanning'. */
+  step?: string;
+  stepDone?: number;
+  stepTotal?: number;
 }
 
 export interface GithubRunInfo {

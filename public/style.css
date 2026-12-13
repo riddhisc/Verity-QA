@@ -405,3 +405,8 @@ button:active:not(:disabled) { transform: translateY(1px); }
 .how-try button:hover { border-color: var(--accent); }
 .how-note { margin: 0; padding: 10px 14px; border-radius: 8px; background: var(--accent-soft); color: var(--accent-dark); font-size: 13.5px; }
 @media (max-width: 760px) { .how-steps { grid-template-columns: minmax(0, 1fr); } }
+
+.gh-progress { margin: 12px 0; }
+.gh-progress p { margin: 0 0 6px; font-weight: 550; }
+.gh-progress progress { width: 100%; height: 10px; accent-color: var(--accent); }
+.gh-progress[hidden], #status[hidden], #rateNotice[hidden] { display: none; }
