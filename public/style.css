@@ -416,3 +416,19 @@ button:active:not(:disabled) { transform: translateY(1px); }
 .name-row[hidden] { display: none; }
 .greeting { font-weight: 600; color: var(--ink); white-space: nowrap; }
 @media (max-width: 480px) { .name-row { grid-template-columns: 1fr; } .greeting { display: none; } }
+
+.gh-intro { display: grid; gap: 8px; margin-bottom: 4px; }
+.gh-intro h1 { font-size: 26px; letter-spacing: -.02em; }
+.gh-intro p { max-width: 62ch; line-height: 1.55; }
+.gh-result { display: flex; gap: 14px; align-items: flex-start; padding: 16px 18px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); }
+.gh-result[hidden] { display: none; }
+.gh-result > div { display: grid; gap: 6px; }
+.gh-result-title { font-weight: 650; font-size: 17px; }
+.gh-result-icon { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; color: #fff; background: var(--muted); }
+.gh-result.ok { background: var(--good-soft); border-color: color-mix(in srgb, var(--good) 35%, transparent); }
+.gh-result.ok .gh-result-icon { background: var(--good); }
+.gh-result.problem { background: var(--bad-soft); border-color: color-mix(in srgb, var(--bad) 35%, transparent); }
+.gh-result.problem .gh-result-icon { background: var(--bad); }
+.gh-result.attention { background: var(--review-soft); border-color: color-mix(in srgb, var(--review) 35%, transparent); }
+.gh-result.attention .gh-result-icon { background: var(--review); }
+.gh-counts { display: flex; flex-wrap: wrap; gap: 6px; }

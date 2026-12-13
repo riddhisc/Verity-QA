@@ -1,6 +1,8 @@
 const $ = id => document.getElementById(id);
 const repos = new Map();
 let run = { status: 'idle' };
+let prevStatus = 'idle';
+let doneAt = '';
 
 // textContent everywhere: names and commit titles come from outside.
 const el = (tag, text, cls) => {
@@ -83,11 +85,34 @@ function draw() {
   const failedScans = list.filter(r => r.status === 'error').length;
   const total = list.reduce((n, r) => n + r.workflows.length, 0);
   const limited = run.status === 'error' && /rate limit/i.test(run.error || '');
-  $('status').textContent = ({
-    idle: '', running: `Reading ${run.target} from GitHub…`, stopping: 'Stopping…', stopped: 'Stopped.',
-    error: limited ? '' : run.error,
-    finished: failedScans ? 'The repository could not be read.' : `Finished: ${total} workflow${total === 1 ? '' : 's'} checked in ${list[0] ? list[0].name : run.target}.`,
-  })[run.status] || '';
+  const wfs = list.flatMap(r => r.workflows);
+  const count = state => wfs.filter(w => w.state === state).length;
+  const failing = count('failing'), warning = count('warning'), running = count('running'), passing = count('passing');
+  const name = list[0] ? list[0].fullName : run.target;
+  const n = (k, word) => `${k} ${word}${k === 1 ? '' : 's'}`;
+  let result = null;
+  if (run.status === 'finished') {
+    result = failedScans ? ['problem', 'Finished: the repository could not be read', (list[0] && list[0].error) || 'GitHub did not let us read it. Check that the link is right and the repository is public.']
+      : !wfs.length ? ['attention', 'Finished: no workflow runs found', `${name} has no GitHub Actions runs yet, so there is nothing to check. Workflows live in a .github/workflows folder and run when code is pushed.`]
+      : failing ? ['problem', `Finished: ${n(failing, 'workflow')} failing`, `The latest run of ${failing === 1 ? 'one workflow' : failing + ' workflows'} in ${name} failed. Read “Needs action” below for what to fix.`]
+      : warning ? ['attention', `Finished: ${n(warning, 'workflow')} worth a look`, `Nothing is failing right now, but ${warning === 1 ? 'one workflow has' : warning + ' workflows have'} had problems recently. Details are below.`]
+      : ['ok', 'Finished: everything is healthy', `The latest run of ${wfs.length === 1 ? 'the workflow' : 'all ' + wfs.length + ' workflows'} in ${name} passed.` + (running ? ` ${n(running, 'run')} still in progress.` : '')];
+  } else if (run.status === 'stopped') result = ['attention', 'Stopped', 'The scan was stopped before it finished. Press Scan workflows to start again.'];
+  else if (run.status === 'error' && !limited) result = ['problem', 'The scan stopped early', run.error];
+  if (['running', 'stopping'].includes(prevStatus) && ['finished', 'stopped', 'error'].includes(run.status)) {
+    doneAt = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    setTimeout(() => $('result').scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 200);
+  }
+  prevStatus = run.status;
+  $('result').hidden = !result;
+  if (result) {
+    $('result').className = 'gh-result ' + result[0];
+    $('resultIcon').textContent = result[0] === 'ok' ? '✓' : result[0] === 'problem' ? '!' : 'i';
+    $('status').textContent = result[1];
+    $('resultText').textContent = result[2];
+    $('counts').replaceChildren(...(run.status === 'finished' && !failedScans ? [[failing, 'problem', 'failing'], [warning, 'attention', 'need a look'], [running, 'active', 'running'], [passing, 'ok', 'healthy']].filter(c => c[0] > 0).map(c => badge([`${c[0]} ${c[2]}`, c[1]])) : []));
+    $('doneAt').textContent = doneAt ? `Scanned at ${doneAt}` : '';
+  }
   const notice = $('rateNotice');
   notice.hidden = !limited;
   if (limited) {
@@ -98,7 +123,6 @@ function draw() {
   $('progress').hidden = !active;
   $('step').textContent = scanning && scanning.step ? scanning.step : `Reading ${run.target || ''} from GitHub…`;
   if (scanning && scanning.stepTotal) $('bar').value = (scanning.stepDone || 0) / scanning.stepTotal; else $('bar').removeAttribute('value');
-  $('status').hidden = active;
   $('needsBox').hidden = $('allBox').hidden = !list.length;
   // Say "nothing needs action" only about what was really read.
   $('none').textContent = needs.length ? '' : active || run.status !== 'finished' || failedScans ? 'Nothing found in what was read so far.' : 'No workflow needs a re-run or a fix.';
@@ -119,7 +143,7 @@ $('form').onsubmit = e => {
   e.preventDefault();
   const text = $('input').value.trim().replace(/^(https?:\/\/)?(www\.)?github\.com\//i, '').replace(/^\/+/, '');
   if (text.split('/').filter(Boolean).length < 2) {
-    $('message').textContent = text ? 'That is a profile link. Paste a link to one repository, like https://github.com/riddhisc/Verity-QA.' : 'Paste a link to one repository, like https://github.com/riddhisc/Verity-QA.';
+    $('message').textContent = text ? 'That is a profile link. Paste a link to one repository, like https://github.com/owner/repository.' : 'Paste a link to one repository, like https://github.com/owner/repository.';
     return;
   }
   try { localStorage.setItem('github-input', $('input').value); } catch {}

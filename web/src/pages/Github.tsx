@@ -37,6 +37,18 @@ export default function Github() {
   const [run, setRun] = useState<Json>({ status: 'idle' });
   const [repos, setRepos] = useState<Record<string, Json>>({});
   const [open, setOpen] = useState<Set<string>>(new Set());
+  const [doneAt, setDoneAt] = useState('');
+  const banner = useRef<HTMLDivElement>(null);
+  const before = useRef('idle');
+  // When a scan ends, say so clearly: note the time and bring the result into view.
+  useEffect(() => {
+    const was = before.current;
+    before.current = run.status;
+    if (['running', 'stopping'].includes(was) && ['finished', 'stopped', 'error'].includes(run.status)) {
+      setDoneAt(new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
+      window.setTimeout(() => banner.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 200);
+    }
+  }, [run.status]);
 
   // A scan sends many updates. Draw at most a few times a second.
   const pending = useRef<Record<string, Json> | null>(null);
@@ -57,7 +69,7 @@ export default function Github() {
     setMessage('');
     const text = input.trim().replace(/^(https?:\/\/)?(www\.)?github\.com\//i, '').replace(/^\/+/, '');
     if (text.split('/').filter(Boolean).length < 2) {
-      setMessage(text ? 'That is a profile link. Paste a link to one repository, like https://github.com/riddhisc/Verity-QA.' : 'Paste a link to one repository, like https://github.com/riddhisc/Verity-QA.');
+      setMessage(text ? 'That is a profile link. Paste a link to one repository, like https://github.com/owner/repository.' : 'Paste a link to one repository, like https://github.com/owner/repository.');
       return;
     }
     remember.set('github-input', input);
@@ -93,20 +105,35 @@ export default function Github() {
   // Say "nothing needs action" only about what was really read.
   const none = needs.length ? '' : active || run.status !== 'finished' || failedScans ? 'Nothing found in what was read so far.' : 'No workflow needs a re-run or a fix.';
 
+  const wfs = list.flatMap(r => r.workflows as Json[]);
+  const count = (state: string) => wfs.filter(w => w.state === state).length;
+  const failing = count('failing'), warning = count('warning'), running = count('running'), passing = count('passing');
+  const repoName = list[0]?.fullName ?? run.target;
+  const result: { tone: string; title: string; text: string } | null = run.status === 'finished' ? (
+    failedScans ? { tone: 'problem', title: 'Finished: the repository could not be read', text: list[0]?.error || 'GitHub did not let us read it. Check that the link is right and the repository is public.' }
+    : !wfs.length ? { tone: 'attention', title: 'Finished: no workflow runs found', text: `${repoName} has no GitHub Actions runs yet, so there is nothing to check. Workflows live in a .github/workflows folder and run when code is pushed.` }
+    : failing ? { tone: 'problem', title: `Finished: ${plural(failing, 'workflow')} failing`, text: `The latest run of ${failing === 1 ? 'one workflow' : failing + ' workflows'} in ${repoName} failed. Read “Needs action” below for what to fix.` }
+    : warning ? { tone: 'attention', title: `Finished: ${plural(warning, 'workflow')} worth a look`, text: `Nothing is failing right now, but ${warning === 1 ? 'one workflow has' : warning + ' workflows have'} had problems recently. Details are below.` }
+    : { tone: 'ok', title: 'Finished: everything is healthy', text: `The latest run of ${wfs.length === 1 ? 'the workflow' : `all ${wfs.length} workflows`} in ${repoName} passed.${running ? ` ${plural(running, 'run')} still in progress.` : ''}` }
+  ) : run.status === 'stopped' ? { tone: 'attention', title: 'Stopped', text: 'The scan was stopped before it finished. Press Scan workflows to start again.' } : null;
+
   return (
     <main className="narrow">
+      <section className="gh-intro">
+        <h1>Check your GitHub automated tests</h1>
+        <p>Many repositories run tests automatically on GitHub every time code is pushed. GitHub calls these <b>workflows</b>. Paste a repository link and Verity-QA reads the latest runs, tells you whether they passed, and explains what to fix when one failed.</p>
+        <p className="hint">It only reads from GitHub. It does not run your tests and it does not test your website. For that, use Home.</p>
+      </section>
+
       <details className="card how" key={list.length ? 'results' : 'empty'} open={!list.length}>
         <summary>How this works</summary>
         <div className="how-body">
           <ol className="how-steps">
-            <li><b>Paste a repository link</b><span>Open the repository on GitHub and copy its address from the browser, such as github.com/riddhisc/Verity-QA. One repository at a time.</span></li>
+            <li><b>Paste a repository link</b><span>Open the repository on GitHub and copy its address from the browser, like github.com/owner/repository. One repository at a time.</span></li>
             <li><b>Press Scan workflows</b><span>Verity-QA asks GitHub for the latest runs of the repository’s automated checks (GitHub Actions). It only reads. Nothing in your repository is changed. This takes a few seconds.</span></li>
             <li><b>Read what needs action</b><span>Each workflow is marked Healthy, Needs a look or Failing, with plain advice, the step that failed and a link to the run on GitHub.</span></li>
           </ol>
           <p className="how-note">Good to know: it shows results only for repositories that use GitHub Actions (they have a <code>.github/workflows</code> folder), and only public ones. It does not test your website. For that, use Home.</p>
-          <p className="how-try"><span className="hint">Try it:</span>
-            <button type="button" onClick={() => setInput('https://github.com/riddhisc/Verity-QA')}>riddhisc/Verity-QA</button>
-          </p>
         </div>
       </details>
 
@@ -131,9 +158,26 @@ export default function Github() {
         <p>{scanning?.step ?? status}</p>
         <progress aria-label="Scan progress" max={1} value={bar} />
       </div>
-      <p id="status" role="status" hidden={active}>{status}</p>
+      <div ref={banner} id="result" className={'gh-result ' + (result?.tone ?? '')} hidden={!result} role="status">
+        {result && (<>
+          <span className="gh-result-icon" aria-hidden="true">{result.tone === 'ok' ? '✓' : result.tone === 'problem' ? '!' : 'i'}</span>
+          <div>
+            <p id="status" className="gh-result-title">{result.title}</p>
+            <p>{result.text}</p>
+            {run.status === 'finished' && !failedScans && wfs.length > 0 && (
+              <p className="gh-counts">
+                {failing > 0 && <Badge tone="problem">{`${failing} failing`}</Badge>}
+                {warning > 0 && <Badge tone="attention">{`${warning} need a look`}</Badge>}
+                {running > 0 && <Badge tone="active">{`${running} running`}</Badge>}
+                {passing > 0 && <Badge tone="ok">{`${passing} healthy`}</Badge>}
+              </p>
+            )}
+            {doneAt && <p className="hint">Scanned at {doneAt}</p>}
+          </div>
+        </>)}
+      </div>
 
-      <section id="needsBox" className="card" hidden={!list.length}>
+      <section id="needsBox" className="card" hidden={!list.length || (active && !needs.length)}>
         <h2>Needs action</h2>
         <p id="none" className="hint">{none}</p>
         <ul id="needs">
@@ -153,6 +197,7 @@ export default function Github() {
 
       <section id="allBox" className="card" hidden={!list.length}>
         <h2>Workflows</h2>
+        <p className="hint">Each coloured square is one recent run of that workflow, oldest on the left. Green passed, red failed, blue is still running.</p>
         <ul id="repos">
           {sorted.map(repo => {
             const state: [string, string] = repo.status === 'done' ? STATE[repo.state] : repo.status === 'error' ? ['Could not scan', 'problem'] : repo.status === 'scanning' ? ['Scanning', 'active'] : ['Waiting', ''];

@@ -14,18 +14,20 @@
     <nav class="sections"><a href="/">Home</a><a href="/scripts">Automation scripts</a><a href="/github" aria-current="page">GitHub workflows</a><a href="/settings">Settings</a></nav>
   </header>
   <main class="narrow">
+    <section class="gh-intro">
+      <h1>Check your GitHub automated tests</h1>
+      <p>Many repositories run tests automatically on GitHub every time code is pushed. GitHub calls these <b>workflows</b>. Paste a repository link and Verity-QA reads the latest runs, tells you whether they passed, and explains what to fix when one failed.</p>
+      <p class="hint">It only reads from GitHub. It does not run your tests and it does not test your website. For that, use Home.</p>
+    </section>
     <details class="card how" open>
       <summary>How this works</summary>
       <div class="how-body">
         <ol class="how-steps">
-          <li><b>Paste a repository link</b><span>Open the repository on GitHub and copy its address from the browser, such as github.com/riddhisc/Verity-QA. One repository at a time.</span></li>
+          <li><b>Paste a repository link</b><span>Open the repository on GitHub and copy its address from the browser, like github.com/owner/repository. One repository at a time.</span></li>
           <li><b>Press Scan workflows</b><span>Verity-QA asks GitHub for the latest runs of the repository’s automated checks (GitHub Actions). It only reads. Nothing in your repository is changed. This takes a few seconds.</span></li>
           <li><b>Read what needs action</b><span>Each workflow is marked Healthy, Needs a look or Failing, with plain advice, the step that failed and a link to the run on GitHub.</span></li>
         </ol>
         <p class="how-note">Good to know: it shows results only for repositories that use GitHub Actions (they have a <code>.github/workflows</code> folder), and only public ones. It does not test your website. For that, use Home.</p>
-        <p class="how-try"><span class="hint">Try it:</span>
-          <button type="button" data-fill="https://github.com/riddhisc/Verity-QA">riddhisc/Verity-QA</button>
-        </p>
       </div>
     </details>
     <form id="form" class="card">
@@ -39,9 +41,13 @@
     <p id="message" class="notice" role="alert"></p>
     <div id="rateNotice" class="notice bad" role="alert" hidden></div>
     <div id="progress" class="gh-progress" hidden><p id="step"></p><progress id="bar" aria-label="Scan progress" max="1"></progress></div>
-    <p id="status" role="status"></p>
+    <div id="result" class="gh-result" role="status" hidden>
+      <span id="resultIcon" class="gh-result-icon" aria-hidden="true"></span>
+      <div><p id="status" class="gh-result-title"></p><p id="resultText"></p><p id="counts" class="gh-counts"></p><p id="doneAt" class="hint"></p></div>
+    </div>
+
     <section id="needsBox" class="card" hidden><h2>Needs action</h2><p id="none" class="hint"></p><ul id="needs"></ul></section>
-    <section id="allBox" class="card" hidden><h2>Workflows</h2><ul id="repos"></ul></section>
+    <section id="allBox" class="card" hidden><h2>Workflows</h2><p class="hint">Each coloured square is one recent run of that workflow, oldest on the left. Green passed, red failed, blue is still running.</p><ul id="repos"></ul></section>
   </main>
   <script src="/github.js"></script>
   <script src="/auth.js"></script>
