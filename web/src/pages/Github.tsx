@@ -90,9 +90,25 @@ export default function Github() {
 
   return (
     <main className="narrow">
+      <details className="card how" key={list.length ? 'results' : 'empty'} open={!list.length}>
+        <summary>How this works</summary>
+        <div className="how-body">
+          <ol className="how-steps">
+            <li><b>Paste a GitHub link</b><span>A profile link, such as github.com/riddhisc, checks all of that person’s public repositories. A repository link, such as github.com/riddhisc/Verity-QA, checks just that one.</span></li>
+            <li><b>Press Scan workflows</b><span>Verity-QA asks GitHub for the latest runs of each repository’s automated checks (GitHub Actions). It only reads. Nothing in your repositories is changed.</span></li>
+            <li><b>Read what needs action</b><span>Each workflow is marked Healthy, Needs a look or Failing, with plain advice, the step that failed and a link to the run on GitHub.</span></li>
+          </ol>
+          <p className="how-note">Good to know: it shows results only for repositories that use GitHub Actions (they have a <code>.github/workflows</code> folder), and only public ones. It does not test your website. For that, use Home.</p>
+          <p className="how-try"><span className="hint">Try it:</span>
+            <button type="button" onClick={() => setInput('https://github.com/riddhisc')}>All repositories of riddhisc</button>
+            <button type="button" onClick={() => setInput('https://github.com/riddhisc/Verity-QA')}>Just riddhisc/Verity-QA</button>
+          </p>
+        </div>
+      </details>
+
       <form id="form" className="card" onSubmit={e => { e.preventDefault(); start(); }}>
         <div className="address">
-          <input id="input" required placeholder="https://github.com/your-username" aria-label="GitHub profile or repository link" spellCheck={false} value={input} onChange={e => setInput(e.target.value)} />
+          <input id="input" required placeholder="Paste a profile or repository link, e.g. https://github.com/riddhisc" aria-label="GitHub profile or repository link" spellCheck={false} value={input} onChange={e => setInput(e.target.value)} />
           <button id="start" className="primary" disabled={active}>Scan workflows</button>
           <button id="stop" type="button" className="danger" hidden={!active} onClick={stop}>Stop</button>
         </div>

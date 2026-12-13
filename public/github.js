@@ -120,3 +120,5 @@ const on = (type, fn) => events.addEventListener(type, e => { fn(JSON.parse(e.da
 on('snapshot', s => { run = s.run; repos.clear(); for (const r of s.repos) repos.set(r.fullName, r); });
 on('run', r => { run = r; });
 on('repo', r => repos.set(r.fullName, r));
+
+document.querySelectorAll('[data-fill]').forEach(b => b.addEventListener('click', () => { $('input').value = b.dataset.fill; $('input').focus(); }));

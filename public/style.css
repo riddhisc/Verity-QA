@@ -390,3 +390,18 @@ button:active:not(:disabled) { transform: translateY(1px); }
 .con-stack { margin: 6px 0 0; padding: 8px 10px; background: var(--chip); border-radius: 6px; overflow-x: auto; font-size: 12px; white-space: pre; }
 .con-ignored { padding: 10px 14px; }
 .con-dropped { padding: 8px 14px; }
+
+/* GitHub page: how it works */
+.how { padding: 0; }
+.how > summary { padding: 16px 20px; cursor: pointer; font-weight: 650; font-size: 16px; }
+.how-body { padding: 0 20px 20px; display: grid; gap: 16px; }
+.how-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; counter-reset: step; }
+.how-steps li { counter-increment: step; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--ground); }
+.how-steps li::before { content: counter(step); display: grid; place-items: center; width: 28px; height: 28px; margin-bottom: 10px; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 650; font-size: 14px; }
+.how-steps b { display: block; margin-bottom: 4px; }
+.how-steps span { display: block; font-size: 13.5px; line-height: 1.5; color: var(--muted); }
+.how-try { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.how-try button { border-radius: 999px; padding: 5px 12px; background: var(--accent-soft); border: 1px solid transparent; color: var(--accent-dark); font-weight: 550; }
+.how-try button:hover { border-color: var(--accent); }
+.how-note { margin: 0; padding: 10px 14px; border-radius: 8px; background: var(--accent-soft); color: var(--accent-dark); font-size: 13.5px; }
+@media (max-width: 760px) { .how-steps { grid-template-columns: minmax(0, 1fr); } }

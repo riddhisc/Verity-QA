@@ -14,9 +14,24 @@
     <nav class="sections"><a href="/">Home</a><a href="/scripts">Automation scripts</a><a href="/github" aria-current="page">GitHub workflows</a><a href="/settings">Settings</a></nav>
   </header>
   <main class="narrow">
+    <details class="card how" open>
+      <summary>How this works</summary>
+      <div class="how-body">
+        <ol class="how-steps">
+          <li><b>Paste a GitHub link</b><span>A profile link, such as github.com/riddhisc, checks all of that person’s public repositories. A repository link, such as github.com/riddhisc/Verity-QA, checks just that one.</span></li>
+          <li><b>Press Scan workflows</b><span>Verity-QA asks GitHub for the latest runs of each repository’s automated checks (GitHub Actions). It only reads. Nothing in your repositories is changed.</span></li>
+          <li><b>Read what needs action</b><span>Each workflow is marked Healthy, Needs a look or Failing, with plain advice, the step that failed and a link to the run on GitHub.</span></li>
+        </ol>
+        <p class="how-note">Good to know: it shows results only for repositories that use GitHub Actions (they have a <code>.github/workflows</code> folder), and only public ones. It does not test your website. For that, use Home.</p>
+        <p class="how-try"><span class="hint">Try it:</span>
+          <button type="button" data-fill="https://github.com/riddhisc">All repositories of riddhisc</button>
+          <button type="button" data-fill="https://github.com/riddhisc/Verity-QA">Just riddhisc/Verity-QA</button>
+        </p>
+      </div>
+    </details>
     <form id="form" class="card">
       <div class="address">
-        <input id="input" required placeholder="https://github.com/your-username" aria-label="GitHub profile or repository link" spellcheck="false">
+        <input id="input" required placeholder="Paste a profile or repository link, e.g. https://github.com/riddhisc" aria-label="GitHub profile or repository link" spellcheck="false">
         <button id="start" class="primary">Scan workflows</button>
         <button id="stop" type="button" class="danger" hidden>Stop</button>
       </div>
