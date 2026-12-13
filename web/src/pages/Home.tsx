@@ -327,6 +327,7 @@ export default function Home() {
                 <input id="url" type="url" required placeholder="https://your-site.com" aria-label="Website address" value={form.url} onChange={e => set('url', e.target.value)} />
                 <button id="start" className="primary" disabled={current.running}>{current.running ? 'Testing…' : 'Start test'}</button>
               </div>
+              <p id="message" className={'notice' + (message.success ? ' success' : '')} role="alert">{message.text}</p>
               <p className="assure">Safe mode never submits a form or sends data. Public websites only on guest accounts.</p>
             </div>
             <div className="sample" aria-hidden="true">
@@ -463,8 +464,6 @@ export default function Home() {
             </details>
           </div>
         </form>
-
-        <p id="message" className={'notice' + (message.success ? ' success' : '')} role="alert">{message.text}</p>
 
         <div className="workspace">
           <div className="runbar">

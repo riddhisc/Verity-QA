@@ -260,7 +260,7 @@ main.settings .notice { margin: 0; }
 [data-view=start] .intro h1 { max-width: 20ch; font-size: clamp(34px, 5.2vw, 60px); line-height: 1.04; letter-spacing: -.035em; }
 [data-view=start] .intro p { max-width: 62ch; margin-top: 14px; font-size: 18px; line-height: 1.5; color: var(--hero-text); }
 [data-view=start] .address { max-width: 960px; gap: 0; }
-[data-view=start] .address input { font-size: 19px; padding: 16px 20px; border: 0; border-radius: 8px 0 0 8px; }
+[data-view=start] .address input { font-size: 19px; padding: 16px 20px; border: 0; color: var(--ink); caret-color: var(--ink); border-radius: 8px 0 0 8px; }
 [data-view=start] .address button { font-size: 17px; padding: 16px 34px; border-radius: 0 8px 8px 0; background: var(--signal); border-color: var(--signal); color: var(--signal-ink); }
 [data-view=start] .address button:hover:not(:disabled) { background: var(--signal-hover); border-color: var(--signal-hover); }
 [data-view=start] .assure { display: block; margin-top: 14px; color: var(--hero-muted); font-size: 13.5px; }
@@ -432,3 +432,5 @@ button:active:not(:disabled) { transform: translateY(1px); }
 .gh-result.attention { background: var(--review-soft); border-color: color-mix(in srgb, var(--review) 35%, transparent); }
 .gh-result.attention .gh-result-icon { background: var(--review); }
 .gh-counts { display: flex; flex-wrap: wrap; gap: 6px; }
+
+[data-view=start] .hero .notice { margin: 12px 0 0; max-width: 960px; font-size: 15px; font-weight: 550; }
