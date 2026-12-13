@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Brand } from '../components/Layout';
+import { AuthShell } from '../components/AuthShell';
 import { post } from '../lib';
 
 export default function Reset() {
@@ -30,9 +30,7 @@ export default function Reset() {
   const expired = !token;
   const type = show ? 'text' : 'password';
   return (
-    <main className="login">
-      <section className="card">
-        <Brand />
+    <AuthShell>
         <h1>Choose a new password</h1>
         <form id="form" hidden={expired || !!done} onSubmit={submit}>
           <label>New password <input id="password" type={type} autoComplete="new-password" minLength={8} maxLength={72} required autoFocus value={password} onChange={e => setPassword(e.target.value)} /></label>
@@ -45,7 +43,6 @@ export default function Reset() {
           {expired ? 'This reset link is incomplete or has expired. Go back and choose "Forgot password" to get a new one.' : done}
         </p>
         <p className="hint back"><a href="/login">Back to sign in</a></p>
-      </section>
-    </main>
+    </AuthShell>
   );
 }

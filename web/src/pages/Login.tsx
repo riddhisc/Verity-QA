@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Brand, Footer } from '../components/Layout';
+import { AuthShell } from '../components/AuthShell';
 import { post, getJson, type Json } from '../lib';
 
 type Mode = 'signin' | 'signup' | 'forgot';
@@ -75,16 +75,13 @@ export default function Login() {
   const social = o.github || o.google;
   const [title, button, switchText, other] = COPY[mode];
   return (
-    <>
-      <main className="login">
-        <section className="card">
-          <Brand />
+    <AuthShell>
           <h1 id="title">{title}</h1>
           <p className="hint" id="intro">{!options ? '' : o.open ? 'Each person sees only their own tests.' : o.email || social ? 'Only people the owner has added can get in.' : 'Enter the owner password.'}</p>
           <p className="notice" id="notice" role="status" hidden={!notice}>{notice}</p>
           <div id="providers">
-            <a id="google" className="button" href="/auth/google" hidden={!o.google}>Continue with Google</a>
-            <a id="github" className="button" href="/auth/github" hidden={!o.github}>Continue with GitHub</a>
+            <a id="google" className="button" href="/auth/google" hidden={!o.google}><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M21.6 12.2c0-.7-.1-1.3-.2-1.9H12v3.6h5.4a4.6 4.6 0 0 1-2 3v2.5h3.2c1.9-1.7 3-4.300 3-7.200z"/><path fill="#34A853" d="M12 22c2.700 0 5-.9 6.600-2.400l-3.200-2.500c-.9.600-2 1-3.400 1-2.600 0-4.800-1.800-5.600-4.100H3.100v2.600A10 10 0 0 0 12 22z"/><path fill="#FBBC05" d="M6.400 14c-.2-.6-.3-1.300-.3-2s.1-1.400.3-2V7.400H3.100a10 10 0 0 0 0 9.200L6.400 14z"/><path fill="#EA4335" d="M12 5.900c1.500 0 2.800.5 3.800 1.500l2.800-2.800A10 10 0 0 0 3.100 7.400L6.400 10c.8-2.300 3-4.100 5.600-4.100z"/></svg>Continue with Google</a>
+            <a id="github" className="button" href="/auth/github" hidden={!o.github}><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-3.200 19.500c.5.1.7-.2.7-.5v-1.800c-2.800.6-3.400-1.200-3.400-1.200-.5-1.200-1.100-1.500-1.100-1.500-.9-.6.100-.6.100-.6 1 .1 1.500 1 1.500 1 .9 1.500 2.300 1.100 2.900.8.1-.6.3-1.100.6-1.300-2.200-.3-4.600-1.100-4.600-5 0-1.100.4-2 1-2.700-.1-.3-.4-1.300.1-2.700 0 0 .8-.3 2.800 1a9.600 9.600 0 0 1 5 0c1.900-1.300 2.800-1 2.800-1 .5 1.400.2 2.400.1 2.700.6.700 1 1.600 1 2.700 0 3.900-2.400 4.700-4.600 5 .4.300.7.900.7 1.800v2.700c0 .3.2.6.7.5A10 10 0 0 0 12 2z"/></svg>Continue with GitHub</a>
           </div>
           <p id="divider" className="divider hint" hidden={!(social && o.email)}>or use your email</p>
           <form id="emailForm" hidden={!o.email} onSubmit={emailSubmit}>
@@ -110,9 +107,6 @@ export default function Login() {
             </form>
           </details>
           <p id="terms" className="hint terms" hidden={!o.open}>Only test websites you own or have permission to test. Guest accounts use safe mode, up to 15 pages, and a few tests a day.</p>
-        </section>
-      </main>
-      <Footer />
-    </>
+    </AuthShell>
   );
 }
