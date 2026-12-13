@@ -61,7 +61,7 @@ try {
   const cookie = jar(ok);
   assert.equal((await call('/', { cookie })).code, 200);
   const { windows, ...session } = JSON.parse((await call('/api/session', { cookie })).text);
-  assert.deepEqual(session, { passwordProtected: true, user: 'friend', role: 'owner' });
+  assert.deepEqual(session, { passwordProtected: true, user: 'friend', name: 'friend', role: 'owner' });
   assert.equal(typeof windows, 'boolean');
   // A forged or edited session is refused.
   const [payload, mac] = cookie.replace('vqa_session=', '').split('.');
