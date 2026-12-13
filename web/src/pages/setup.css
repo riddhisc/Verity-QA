@@ -1,19 +1,39 @@
 /* Home page: "what you get" strip and the test settings.
    Colours come from the design tokens in public/style.css. */
 
-/* ---- What you get: five short promises, each with an icon ---- */
-.covers .cover-ico { display: grid; place-items: center; width: 38px; height: 38px; margin-bottom: 12px; border-radius: 50%; background: var(--accent-soft); }
-.covers .cover-ico svg { width: 20px; height: 20px; fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.covers li b { font-size: 15px; letter-spacing: -.005em; }
-.covers li span { margin-top: 3px; }
+/* ---- What every test looks for: five cards, each with an icon, a plain sentence and an example ---- */
+[data-view=start] .covers.cards { background: var(--ground); border-bottom: 0; }
+[data-view=start] .covers.cards .covers-in { max-width: 1448px; margin: 0 auto; padding: 34px 24px 6px; }
+.covers.cards h2 { color: var(--ink); font-size: 22px; letter-spacing: -.02em; }
+.covers.cards .covers-in > p { margin: 6px 0 0; max-width: 46em; color: var(--muted); font-size: 15px; }
+[data-view=start] .covers.cards ul { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; max-width: none; margin: 20px 0 0; padding: 0; }
+[data-view=start] .covers.cards li { display: flex; flex-direction: column; gap: 4px; padding: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; transition: border-color .15s, transform .15s; }
+[data-view=start] .covers.cards li:hover { border-color: var(--accent); transform: translateY(-2px); }
+.covers.cards .cover-ico { display: grid; place-items: center; width: 46px; height: 46px; margin-bottom: 10px; border-radius: 12px; }
+.covers.cards .cover-ico svg { width: 24px; height: 24px; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.covers.cards li b { font-size: 16px; letter-spacing: -.01em; }
+.covers.cards li > span { margin: 0; font-size: 14px; line-height: 1.5; }
+.covers.cards .cover-eg { display: block; margin-top: auto; padding-top: 14px; font-style: normal; font-size: 13px; line-height: 1.4; color: var(--ink); }
+.covers.cards .cover-eg small { display: block; margin-bottom: 2px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.covers.cards .tone-bad .cover-ico { background: var(--bad-soft); } .covers.cards .tone-bad svg { stroke: var(--bad); }
+.covers.cards .tone-accent .cover-ico { background: var(--accent-soft); } .covers.cards .tone-accent svg { stroke: var(--accent); }
+.covers.cards .tone-review .cover-ico { background: var(--review-soft); } .covers.cards .tone-review svg { stroke: var(--review); }
+.covers.cards .tone-good .cover-ico { background: var(--good-soft); } .covers.cards .tone-good svg { stroke: var(--good); }
+@media (max-width: 1250px) { [data-view=start] .covers.cards ul { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 760px) { [data-view=start] .covers.cards ul { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { [data-view=start] .covers.cards ul { grid-template-columns: minmax(0, 1fr); } [data-view=start] .covers.cards .covers-in { padding: 26px 16px 2px; } }
 
 /* ---- Test settings ---- */
-.setup { max-width: 1100px; margin-bottom: 48px; }
+.setup { margin-bottom: 48px; }
 
 .setup-summary { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; padding: 13px 18px; border-radius: 12px; background: var(--accent-soft); color: var(--accent-dark); font-size: 15px; line-height: 1.45; }
 .setup-summary svg { flex: none; width: 22px; height: 22px; padding: 3px; border-radius: 50%; background: var(--accent); fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 
-.setup-cols { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.setup-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; align-items: stretch; }
+.setup-card { align-content: start; }
+.setup-cols .tiles:not(.three) .tile-body { padding: 18px 16px; }
+.tiles.tall .tile-body { padding: 22px 12px; justify-items: center; text-align: center; }
+.tiles.tall .tile-body svg { width: 34px; height: 34px; margin-bottom: 8px; }
 .setup-card { display: grid; gap: 14px; padding: 24px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
 .setup-card h2 { display: flex; align-items: center; gap: 10px; font-size: 17px; letter-spacing: -.01em; }
 .card-ico { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--accent-soft); }
@@ -58,6 +78,7 @@
 .more-grid .field, .more-grid .hint { margin: 0; }
 .more-grid textarea { min-height: 60px; resize: vertical; }
 
+@media (max-width: 1100px) { .setup-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 900px) { .setup-cols, .more-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 520px) { .setup-card { padding: 18px; } .tile-body { padding: 11px 10px; } .tile-body small { display: none; } .more-grid { padding: 18px; } }
 @media (prefers-reduced-motion: reduce) { .tile-body, .switch input[type=checkbox], .switch input[type=checkbox]::after { transition: none; } }
