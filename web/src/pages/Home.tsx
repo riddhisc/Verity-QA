@@ -229,6 +229,12 @@ export default function Home() {
     return max !== undefined && value !== '' && Number(value) > max ? String(max) : value;
   };
   const set = (field: Field, value: string) => setForm(f => ({ ...f, [field]: LIMITED.includes(field) ? limited(field, value) : value }));
+  // Guests have lower limits than the defaults, so bring the numbers inside them.
+  // Otherwise the hidden fields are invalid and the browser silently blocks Start test.
+  useEffect(() => {
+    if (!guest || !limits) return;
+    setForm(f => ({ ...f, maxPages: limited('maxPages', f.maxPages), maxDepth: limited('maxDepth', f.maxDepth), maxElements: limited('maxElements', f.maxElements) }));
+  }, [guest, limits, form.maxPages, form.maxDepth, form.maxElements]);
 
   // The body carries two attributes the home page's styles depend on.
   useEffect(() => { document.body.dataset.view = view; }, [view]);

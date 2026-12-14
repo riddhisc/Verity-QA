@@ -8,7 +8,7 @@ const TABS: [string, string][] = [['/', 'Home'], ['/scripts', 'Automation script
 /** The Verity-QA mark: a bug under a magnifier. Colours come from CSS (.logo) so it also works on dark panels. */
 export function Logo() {
   return (
-    <svg className="logo" viewBox="0 0 64 64" aria-hidden="true"><circle className="ring" cx="28" cy="28" r="22" strokeWidth="7" /><path className="ring" d="M44 44l14 14" strokeWidth="9" strokeLinecap="round" /><g transform="translate(28 28) scale(0.68) translate(-32 -33.5)"><path className="leg" d="M22 10l5 6M42 10l-5 6M11 31l10 3M53 31l-10 3M12 52l10-8M52 52l-10-8" strokeWidth="4.5" strokeLinecap="round" /><ellipse className="body" cx="32" cy="38" rx="15" ry="19" /><circle className="body" cx="32" cy="17" r="8" /><path className="seam" d="M32 22v30" strokeWidth="4" strokeLinecap="round" /><circle className="eye" cx="27" cy="34" r="2.6" /><circle className="eye" cx="37" cy="34" r="2.6" /></g></svg>
+    <svg className="logo" viewBox="0 0 64 64" aria-hidden="true"><circle className="ring" cx="32" cy="32" r="23" strokeWidth="4.5" /><path className="ring" d="M32 1.5v8M32 54.5v8M1.5 32h8M54.5 32h8" strokeWidth="4.5" strokeLinecap="round" /><g transform="translate(32 32) scale(0.72) translate(-32 -33.5)"><path className="leg" d="M22 10l5 6M42 10l-5 6M11 31l10 3M53 31l-10 3M12 52l10-8M52 52l-10-8" strokeWidth="4.5" strokeLinecap="round" /><ellipse className="body" cx="32" cy="38" rx="15" ry="19" /><circle className="body" cx="32" cy="17" r="8" /><path className="seam" d="M32 22v30" strokeWidth="4" strokeLinecap="round" /><circle className="eye" cx="27" cy="34" r="2.6" /><circle className="eye" cx="37" cy="34" r="2.6" /></g></svg>
   );
 }
 
