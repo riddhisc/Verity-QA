@@ -29,9 +29,8 @@ const SCREEN_NAME: Record<string, string> = { desktop: 'Computer', tablet: 'Tabl
 const COVERS: [string, string, string, string, string][] = [
   ['M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1', 'Broken pages', 'Finds links that lead nowhere and pages that show errors.', 'A link to /old-offer shows “404 not found”', 'bad'],
   ['M5 3l14 7-6 2-2 6z', 'Buttons that do nothing', 'Clicks every button and fills in forms the way a visitor would.', '“Add to cart” is clicked and nothing happens', 'accent'],
-  ['M4 16a8 8 0 1 1 16 0M12 16l4-5', 'Slow pages', 'Shows which pages make your visitors wait.', 'The home page takes 6 seconds to load', 'review'],
-  ['M3 5h14v10H3zM7 19h6M19 9h2v10h-4V9z', 'Phone and tablet', 'Checks your site on computer, tablet and phone screens.', 'The same checks on a phone-sized screen', 'accent'],
-  ['M7 3h8l4 4v14H7zM15 3v4h4M10 14l2 2 3-4', 'A clear report', 'Download it, share it, and see what got fixed since last time.', '2 problems fixed, 1 new one found', 'good'],
+  ['M4 5h16v14H4zM8 10l3 2-3 2M13 14h3', 'Hidden errors', 'Catches errors that happen behind the scenes, even when the page looks fine.', 'A script error stops the checkout from loading', 'review'],
+  ['M4 16a8 8 0 1 1 16 0M12 16l4-5', 'Slow pages, any screen', 'Shows which pages make visitors wait, on computer, tablet and phone.', 'The home page takes 6 seconds on a phone', 'good'],
 ];
 const RATING: Record<string, [string, string]> = { fast: ['Fast', 'ok'], ok: ['Acceptable', 'ok'], slow: ['Slow', 'attention'], 'very-slow': ['Very slow', 'attention'], critical: ['Unusable', 'problem'] };
 const duration = (ms?: number) => ms === undefined ? 'not measured' : ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
@@ -403,7 +402,7 @@ export default function Home() {
           <section className="covers cards" aria-labelledby="coversTitle">
             <div className="covers-in">
               <h2 id="coversTitle">What every test looks for</h2>
-              <p>Paste your address above. Verity-QA visits your site like a visitor, then tells you what is broken, slow or confusing.</p>
+              <p>Paste your address above. Verity-QA visits your site like a visitor, then gives you a report you can download and share, with what is broken, slow or confusing.</p>
               <ul>
                 {COVERS.map(([icon, title, text, example, tone]) => (
                   <li key={title} className={'tone-' + tone}>
