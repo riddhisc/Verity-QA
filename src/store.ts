@@ -82,13 +82,16 @@ export const saveProject = (input: any): Promise<Project> => locked(async () => 
   const name = String(input.name ?? '').trim();
   const id = slug(name);
   if (!id) throw new Error('Give the project a name');
-  const project = { id, name, ...settings(input) };
+  // The address can come later: a project may be saved with just a name.
+  const blank = !String(input.url ?? '').trim();
+  const project = { id, name, ...settings(blank ? { ...input, url: 'https://example.invalid/' } : input) };
+  if (blank) project.url = '';
   const list = await projects();
   const old = list.find(p => p.id === id);
   // Two different names can make the same short id ("My Shop!" and "my-shop"). Do not let one silently replace the other.
   if (old && old.name !== name) throw new Error(`A project with a very similar name already exists: ${old.name}`);
   // A saved login belongs to one site. Drop it if the address moves elsewhere.
-  if (old && new URL(old.url).origin !== new URL(project.url).origin) await rm(sessionFile(id), { force: true });
+  if (old?.url && project.url && new URL(old.url).origin !== new URL(project.url).origin) await rm(sessionFile(id), { force: true });
   await write([...list.filter(p => p.id !== id), project].sort((a, b) => a.name.localeCompare(b.name)));
   return project;
 });

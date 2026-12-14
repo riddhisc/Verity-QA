@@ -63,7 +63,7 @@ try {
   await page.fill('#maxPages', '4');
   await page.fill('#name', 'Demo shop');
   await page.click('#save');
-  await page.waitForFunction(() => /Project saved/.test(document.querySelector('#message')?.textContent ?? ''));
+  await page.waitForFunction(() => /^Saved/.test(document.querySelector('.save-note')?.textContent ?? ''));
   await page.click('#start');
   await page.waitForSelector('#reports a[href*="/api/report"]', { timeout: 90_000 }); // a report appears when the test is done
   await page.waitForFunction(() => /^Finished/.test(document.querySelector('#status')?.textContent ?? ''));

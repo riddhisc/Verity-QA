@@ -38,6 +38,14 @@ assert.equal(readFileSync(join(data, kept[0]), 'utf8'), '{"half": ');
 await store.saveProject({ name: 'Fresh', url: 'https://example.com/' });
 assert.equal((await store.projects()).length, 1);
 
+// A project can be saved with just a name; the address can come later.
+const nameOnly = await store.saveProject({ name: 'Later', url: '' });
+assert.equal(nameOnly.url, '');
+assert.equal((await store.saveProject({ name: 'Later', url: 'https://example.com/' })).url, 'https://example.com/');
+await store.saveProject({ name: 'Later', url: '' });
+await store.deleteProject('later');
+assert.equal((await store.projects()).length, 1);
+
 // A damaged saved run does not break History.
 await store.saveRun('demo', '2026-01-01T00-00-00', { key: 'demo', id: '2026-01-01T00-00-00', url: 'http://x/', viewport: 'desktop', mode: 'dry', startedAt: 'now', issues: [], totals: { pages: {} } });
 writeFileSync(join(data, 'meta', 'demo', '2026-01-01T00-00-00.json'), 'not json');

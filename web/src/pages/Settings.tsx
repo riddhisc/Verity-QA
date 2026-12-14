@@ -18,7 +18,7 @@ export default function Settings() {
   const [projects, setProjects] = useState<Json[]>([]);
   const [runs, setRuns] = useState<Json[]>([]);
   const [login, setLogin] = useState<string | null>(null); // the project whose sign-in window is open
-  const [filter, setFilter] = useState('');
+  const [filter, setFilter] = useState(() => new URLSearchParams(location.search).get('project') ?? '');
   const [message, setMessage] = useState({ text: '', success: false });
   const notify = (text: string, success = false) => setMessage({ text, success });
   const owner = session.role === 'owner';
@@ -116,9 +116,17 @@ export default function Settings() {
                 last ? `Last test ${when(last.startedAt)}: ${last.completed ? (last.problems ? plural(last.problems, 'problem') : 'no problems') : 'incomplete'}` : 'Not tested yet'];
               return (
                 <li key={p.id} className="st-card">
-                  <div className="st-head"><h3>{p.name}</h3><span className="hint st-url">{p.url}</span></div>
+                  <div className="st-head"><h3>{p.name}</h3><span className="hint st-url">{p.url || 'No address yet. Test it from Home to add one.'}</span></div>
                   {p.description && <p className="st-desc">{p.description}</p>}
                   <p className="hint">{facts.join(' · ')}</p>
+                  {runs.filter(r => r.key === p.id).length > 0 && (
+                    <ul className="st-past">
+                      {runs.filter(r => r.key === p.id).slice(0, 3).map(r => (
+                        <li key={r.id}>{when(r.startedAt)} · {cap(r.viewport)} · {!r.completed ? 'Incomplete' : r.problems ? plural(r.problems, 'problem') : 'No problems'} · <a href={`/api/report?key=${encodeURIComponent(r.key)}&id=${encodeURIComponent(r.id)}&format=html`}>Report</a></li>
+                      ))}
+                      <li><a href={`/settings?project=${encodeURIComponent(p.id)}#history`}>See all results</a></li>
+                    </ul>
+                  )}
                   <div className="buttons">
                     <Link className="st-open" to={'/?project=' + encodeURIComponent(p.id)}>Open and test</Link>
                     <button type="button" className="danger" onClick={() => removeProject(p)}>Delete</button>
@@ -128,7 +136,7 @@ export default function Settings() {
               );
             })}
           </ul>
-          <p id="noProjects" className="empty" hidden={projects.length > 0}>No projects yet. On <Link to="/">Home</Link>, enter an address, type a project name and press Save project.</p>
+          <p id="noProjects" className="empty" hidden={projects.length > 0}>No projects yet. On <Link to="/">Home</Link>, type a project name and press Save project. The address can come later.</p>
         </section>
 
         <section id="history" role="tabpanel" aria-labelledby="tab-history" hidden={tab !== 'history'}>

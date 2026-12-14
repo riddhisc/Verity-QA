@@ -86,3 +86,17 @@
 .setup-more > summary::-webkit-details-marker { display: none; }
 .setup-more > summary::after { content: ""; position: absolute; right: 24px; top: 50%; width: 8px; height: 8px; margin-top: -6px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .15s; }
 .setup-more[open] > summary::after { margin-top: -2px; transform: rotate(-135deg); }
+
+/* ---- Save project: the answer appears right under the button, and past results of the open project ---- */
+.save-note { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--bad-soft); color: var(--bad); font-size: 14px; line-height: 1.4; }
+.save-note.ok { background: var(--good-soft); color: var(--good); }
+.save-note[hidden] { display: none; }
+.setup-card .past { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--ground); }
+.setup-card .past h3 { margin: 0; font-size: 14px; }
+.setup-card .past ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.setup-card .past li { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; font-size: 13px; }
+.setup-card .past li small { grid-column: 1; color: var(--muted); }
+.setup-card .past li a { grid-row: 1 / span 2; grid-column: 2; align-self: center; }
+.setup-card .past > a { font-size: 13px; }
+.st-past { margin: 0 0 8px; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.setup-card .past > a, .setup-card .past li a { color: var(--accent); font-weight: 600; }

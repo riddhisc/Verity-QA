@@ -288,15 +288,17 @@ async function buildJobs(input: any, guest: boolean): Promise<Job[]> {
   if (!viewports?.length) throw new Error('Choose at least one screen size');
   const saved = await store.projects();
   let targets: { name: string; project?: string; settings: store.Project | ReturnType<typeof store.settings> }[];
-  if (input.all) targets = saved.map(p => ({ name: p.name, project: p.id, settings: p }));
+  if (input.all) targets = saved.filter(p => p.url).map(p => ({ name: p.name, project: p.id, settings: p }));
   else {
     // Use what is on screen; the project only adds its name, history and login.
     const project = saved.find(p => p.id === input.project);
     const settings = store.settings(input);
+    // A project saved with only a name gets its address, and these settings, the first time it is tested.
+    if (project && !project.url) project.url = (await store.saveProject({ ...input, name: project.name })).url;
     const sameSite = project && new URL(project.url).origin === new URL(settings.url).origin;
     targets = [{ name: sameSite ? project.name : settings.url, project: sameSite ? project.id : undefined, settings }];
   }
-  if (!targets.length) throw new Error('No saved projects yet');
+  if (!targets.length) throw new Error(input.all && saved.length ? 'None of your saved projects has a website address yet. Test one with an address to add it.' : 'No saved projects yet');
   if (guest) {
     for (const t of targets) {
       await assertPublicUrl(t.settings.url);
@@ -342,6 +344,7 @@ async function runAll(st: Live, jobs: Job[]) {
 async function startLogin(st: Live, id: string) {
   const project = (await store.projects()).find(p => p.id === id);
   if (!project) throw new Error('Save the project first');
+  if (!project.url) throw new Error('Add this project\'s website address first: test it once from Home with the address entered.');
   if (st.login) throw new Error('A sign-in window is already open');
   const browser = await launchBrowser({ headless: process.env.SITETESTER_HEADLESS_LOGIN === '1' });
   try {

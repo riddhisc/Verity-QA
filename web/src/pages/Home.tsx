@@ -5,7 +5,7 @@ import './setup.css';
 import { Badge } from '../components/Badge';
 import { useConfirm } from '../components/Confirm';
 import { useSession } from '../session';
-import { LEVEL_NAME, RESULT, SERIOUS, afterLoad, cap, consoleCounts, consoleGroups, consoleSentence, getJson, pathOf, plural, post, useEvents, type ConsoleGroup, type Json } from '../lib';
+import { LEVEL_NAME, RESULT, SERIOUS, afterLoad, cap, consoleCounts, consoleGroups, consoleSentence, getJson, pathOf, plural, post, useEvents, when, type ConsoleGroup, type Json } from '../lib';
 
 const FIELDS = ['url', 'name', 'maxPages', 'maxDepth', 'maxElements', 'ignoreSelectors', 'ignorePaths', 'expectations', 'description', 'focusPages', 'consolePolicy', 'consoleIgnore'] as const;
 type Field = typeof FIELDS[number];
@@ -222,6 +222,8 @@ export default function Home() {
   const [stopped, setStopped] = useState(false);
   const logEnd = useRef<HTMLOListElement>(null);
 
+  const [saveNote, setSaveNote] = useState<{ text: string; ok: boolean }>({ text: '', ok: false });
+  const [allRuns, setAllRuns] = useState<Json[]>([]);
   const notify = (text: string, success = false) => setMessage({ text, success });
   const limited = (field: Field, value: string) => {
     const max = guest && limits ? { maxPages: limits.maxPages, maxDepth: limits.maxDepth, maxElements: limits.maxElements }[field as 'maxPages'] : undefined;
@@ -234,6 +236,14 @@ export default function Home() {
     if (!guest || !limits) return;
     setForm(f => ({ ...f, maxPages: limited('maxPages', f.maxPages), maxDepth: limited('maxDepth', f.maxDepth), maxElements: limited('maxElements', f.maxElements) }));
   }, [guest, limits, form.maxPages, form.maxDepth, form.maxElements]);
+
+  // Past results of the open project, refreshed after every test.
+  useEffect(() => {
+    if (!projectId || current.running) return;
+    getJson('/api/history').then(setAllRuns).catch(() => setAllRuns([]));
+  }, [projectId, current.running]);
+  const past = allRuns.filter(r => r.key === projectId).slice(0, 4);
+  const openProject = projects.find(p => p.id === projectId);
 
   // The body carries two attributes the home page's styles depend on.
   useEffect(() => { document.body.dataset.view = view; }, [view]);
@@ -253,6 +263,7 @@ export default function Home() {
       for (const field of FIELDS) {
         if (!p) { if (CLEARED.includes(field)) next[field] = ''; if (field === 'consolePolicy') next[field] = 'report'; continue; }
         if (field === 'consolePolicy') { next[field] = p[field] ?? 'report'; continue; }
+        if (field === 'url' && !p.url) continue; // saved with only a name: keep what is typed
         next[field] = field === 'expectations' ? (p[field].length ? JSON.stringify(p[field], null, 2) : '') : Array.isArray(p[field]) ? p[field].join('\n') : String(p[field] ?? '');
         if (LIMITED.includes(field)) next[field] = limited(field, next[field]);
       }
@@ -306,12 +317,12 @@ export default function Home() {
     if (!res.ok) notify(res.data.error);
   }
   async function save() {
-    if (!form.url) return notify('Enter the website address first.');
-    if (!form.name.trim()) return notify('Give the project a name first.');
+    const name = form.name.trim();
+    if (!name) return setSaveNote({ text: 'Type a name for the project first.', ok: false });
     const res = await post('/api/projects', form);
-    if (!res.ok) return notify(res.data.error);
+    if (!res.ok) return setSaveNote({ text: res.data.error, ok: false });
     await loadProjects(res.data.id);
-    notify('Project saved. It now appears under “Your saved projects” here, and in Settings.', true);
+    setSaveNote({ text: form.url ? `Saved “${name}”. Open it any time from “Or open a saved one”.` : `Saved “${name}” without an address. Type the address at the top and press Start test to link it.`, ok: true });
   }
   // Picking a screen when the limit is reached swaps out the one chosen first, so a click always does something.
   function toggleScreen(value: string, on: boolean) {
@@ -460,18 +471,41 @@ export default function Home() {
 
                 <section className="setup-card">
                   <h2><i className="card-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg></i>Save this site for later</h2>
-                  <p className="lead">Optional. Test the same site again and see what you fixed and what broke.</p>
-                  <label className="field">Project name <input id="name" placeholder="My shop" value={form.name} onChange={e => set('name', e.target.value)} /></label>
+                  <p className="lead">Optional. Save a name now and add the address later. Every test of the project is kept together, so you can compare runs.</p>
+                  <label className="field">Project name <input id="name" placeholder="My shop" value={form.name} onChange={e => { set('name', e.target.value); setSaveNote({ text: '', ok: false }); }} /></label>
                   <div className="buttons">
                     <button id="save" type="button" className="primary" disabled={current.running} onClick={save}>Save project</button>
                     <button id="all" type="button" className="link" hidden={!projects.length} disabled={current.running} onClick={() => run(true)}>Test all saved projects</button>
                   </div>
+                  <p className={'save-note' + (saveNote.ok ? ' ok' : '')} role="status" hidden={!saveNote.text}>{saveNote.text}</p>
                   <label className="field">Or open a saved one
                     <select id="project" value={projectId} onChange={e => { setProjectId(e.target.value); fill(projects.find(p => p.id === e.target.value)); }}>
                       <option value="">None (one-off test)</option>
                       {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
                     </select>
                   </label>
+                  {openProject && (
+                    <div className="past">
+                      <h3>Past tests of {openProject.name}</h3>
+                      {past.length === 0
+                        ? <p className="hint">Not tested yet. {openProject.url ? 'Press Start test.' : 'Type the address at the top and press Start test.'}</p>
+                        : <ul>
+                            {past.map(r => {
+                              const c = r.comparison;
+                              const result = !r.completed ? 'Incomplete' : r.problems ? plural(r.problems, 'problem') : 'No problems';
+                              return (
+                                <li key={r.key + r.id}>
+                                  <span>{when(r.startedAt)} · {cap(r.viewport)}</span>
+                                  <b>{result}</b>
+                                  <small>{c ? `${c.new} new, ${c.stillBroken} still broken, ${c.fixed} fixed` : 'First test'}</small>
+                                  <a href={`/api/report?key=${encodeURIComponent(r.key)}&id=${encodeURIComponent(r.id)}&format=html`}>Report</a>
+                                </li>
+                              );
+                            })}
+                          </ul>}
+                      <Link to={'/settings?project=' + encodeURIComponent(openProject.id) + '#history'}>See all results</Link>
+                    </div>
+                  )}
                   <p className="hint">Rename, delete and review past results in <Link to="/settings">Settings</Link>.</p>
                 </section>
               </div>
