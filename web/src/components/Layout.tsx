@@ -5,8 +5,15 @@ import { post, remember } from '../lib';
 
 const TABS: [string, string][] = [['/', 'Home'], ['/scripts', 'Automation scripts'], ['/github', 'GitHub workflows'], ['/settings', 'Settings']];
 
+/** The Verity-QA mark: a bug under a magnifier. Colours come from CSS (.logo) so it also works on dark panels. */
+export function Logo() {
+  return (
+    <svg className="logo" viewBox="0 0 64 64" aria-hidden="true"><circle className="ring" cx="28" cy="28" r="22" strokeWidth="7" /><path className="ring" d="M44 44l14 14" strokeWidth="9" strokeLinecap="round" /><g transform="translate(28 28) scale(0.68) translate(-32 -33.5)"><path className="leg" d="M22 10l5 6M42 10l-5 6M11 31l10 3M53 31l-10 3M12 52l10-8M52 52l-10-8" strokeWidth="4.5" strokeLinecap="round" /><ellipse className="body" cx="32" cy="38" rx="15" ry="19" /><circle className="body" cx="32" cy="17" r="8" /><path className="seam" d="M32 22v30" strokeWidth="4" strokeLinecap="round" /><circle className="eye" cx="27" cy="34" r="2.6" /><circle className="eye" cx="37" cy="34" r="2.6" /></g></svg>
+  );
+}
+
 export function Brand() {
-  return <strong className="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6" /><path d="M7 12.6l3.2 3.2L17 8.8" /></svg>Verity-QA</strong>;
+  return <strong className="brand"><Logo />Verity-QA</strong>;
 }
 
 function GuestNote() {

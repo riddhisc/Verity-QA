@@ -7,8 +7,9 @@
 .auth-side::before { content: ""; position: absolute; inset: auto -20% -35% auto; width: 520px; height: 520px; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--signal) 30%, transparent), transparent 68%); pointer-events: none; }
 .auth-side > * { position: relative; }
 .auth-side .brand { color: #fff; font-size: 18px; }
-.auth-side .brand svg rect { fill: var(--signal); }
-.auth-side .brand svg path { stroke: var(--signal-ink); }
+.auth-side .logo .ring { stroke: var(--signal); }
+.auth-side .logo .leg { stroke: #fff; }
+.auth-side .logo .body { fill: #fff; }
 .auth-pitch h2 { margin: 0; max-width: 15em; color: #fff; font-size: clamp(26px, 3vw, 38px); line-height: 1.15; letter-spacing: -.025em; }
 .auth-pitch ul { list-style: none; margin: 28px 0 0; padding: 0; display: grid; gap: 18px; }
 .auth-pitch li { display: grid; gap: 2px; padding-left: 26px; position: relative; max-width: 30em; }
