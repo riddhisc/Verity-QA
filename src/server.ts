@@ -26,7 +26,9 @@ const onRender = process.env.RENDER === 'true' || !!process.env.RENDER_EXTERNAL_
 const renderHost = process.env.RENDER_EXTERNAL_HOSTNAME || (process.env.RENDER_EXTERNAL_URL ? new URL(process.env.RENDER_EXTERNAL_URL).host : '');
 const HOST = process.env.HOST || (onRender ? '0.0.0.0' : '127.0.0.1');
 // Set both to put the tool on a server behind HTTPS. See DEPLOY.md.
-const PUBLIC_HOST = (process.env.PUBLIC_HOST || renderHost).trim().toLowerCase();
+// One or more addresses, separated by commas, for example your own domain and the onrender.com one. On Render the onrender.com address always works too.
+const PUBLIC_HOSTS = [...new Set([...(process.env.PUBLIC_HOST ?? '').split(','), renderHost].map(h => h.trim().toLowerCase()).filter(Boolean))];
+const PUBLIC_HOST = PUBLIC_HOSTS[0] ?? '';
 const PASSWORD = process.env.APP_PASSWORD ?? '';
 const list = (v?: string) => (v ?? '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
 /** Anyone with a Google or GitHub account may sign in as a limited guest. Owners (listed below, or the password) get every feature. */
@@ -410,7 +412,7 @@ const server = createServer(async (req, res) => {
     // Only this computer's own dashboard, or the configured public address, may use the tool.
     const hosts = [`localhost:${PORT}`, `127.0.0.1:${PORT}`];
     const host = req.headers.host ?? '';
-    const isPublic = PUBLIC_HOST !== '' && host === PUBLIC_HOST;
+    const isPublic = PUBLIC_HOSTS.includes(host.toLowerCase());
     if (!isPublic && !hosts.includes(host)) return json(403, { error: 'Forbidden' });
     const { pathname: path, searchParams } = new URL(req.url ?? '/', 'http://localhost');
     const origin = isPublic ? `https://${host}` : `http://${host}`;

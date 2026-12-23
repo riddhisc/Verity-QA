@@ -1,0 +1,17 @@
+{
+  "note": "Public websites that are meant for practising tests, plus your own. Edit freely. Each one is scanned in safe mode, so nothing is submitted.",
+  "sites": [
+    "https://books.toscrape.com/",
+    "https://quotes.toscrape.com/",
+    "https://www.saucedemo.com/",
+    "https://the-internet.herokuapp.com/",
+    "https://demoqa.com/",
+    "https://practicetestautomation.com/",
+    "https://webscraper.io/test-sites/e-commerce/static",
+    "https://example.com/",
+    "https://riddhichavan.com/",
+    "https://gridwatch-uk.vercel.app/",
+    "https://ridz111.pythonanywhere.com/",
+    "https://riddhisc.github.io/IndiWheels/"
+  ]
+}

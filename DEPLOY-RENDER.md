@@ -70,3 +70,12 @@ Guests can scan public GitHub repositories only.
 Set at least one sign-in method. Guest accounts are blocked from private and internal addresses (localhost, 10.x, 192.168.x, 169.254.x, internal names).
 This is a safeguard, not a guarantee: only open the app to the public if you accept the risk of strangers using your server.
 Test counts and live state are kept in memory and reset when the server restarts.
+
+
+## Your own domain (for example verity.yourname.com)
+
+1. Render > your service > Settings > Custom Domains > Add Custom Domain. Enter `verity.yourname.com`. Render shows the address to point to (your `...onrender.com` address).
+2. At your domain seller, add a **CNAME** record: Host `verity`, Points to `your-service.onrender.com`. Leave your other records alone.
+3. Back in Render, press Verify. Wait until the certificate says issued (a few minutes, sometimes an hour).
+4. In Render > Environment set `PUBLIC_HOST` = `verity.yourname.com`. The onrender.com address keeps working as well. You can list more than one, separated by commas.
+5. Update the sign-in settings that name your address: Supabase Site URL and Redirect URLs, and the Google or GitHub callback URLs if you use them.

@@ -13,7 +13,7 @@ assert.equal(await new Promise(done => refused.on('exit', done)), 1, 'weak passw
 const open = start({ HOST: '0.0.0.0', APP_PASSWORD: '' });
 assert.equal(await new Promise(done => open.on('exit', done)), 1, 'no password on a network address must stop the server');
 
-const server = start({ PUBLIC_HOST: 'qa.example.org', APP_PASSWORD: password });
+const server = start({ PUBLIC_HOST: 'qa.example.org, Second.Example.org', APP_PASSWORD: password });
 await new Promise((done, fail) => { server.stdout.once('data', done); server.once('exit', fail); });
 const call = (path: string, headers: Record<string, string>, method = 'GET', payload?: string) =>
   new Promise<{ code: number; cookie: string; location: string }>((done, fail) => {
@@ -29,6 +29,9 @@ const status = async (path: string, headers: Record<string, string>, method = 'G
 const json = { 'content-type': 'application/json' };
 const host = { host: 'qa.example.org' };
 try {
+  // A second public address (for example your own domain) works too; any other name is refused.
+  assert.equal((await call('/login', { host: 'second.example.org' })).code, 200);
+  assert.equal((await call('/login', { host: 'evil.example.org' })).code, 403);
   // Not signed in: pages go to the login page, data is refused.
   const page = await call('/', host);
   assert.equal(page.code, 302); assert.equal(page.location, '/login');
